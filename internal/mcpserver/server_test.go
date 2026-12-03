@@ -20,6 +20,7 @@ import (
 	invoiceModule "github.com/naufal/latasya-erp/internal/invoice"
 	"github.com/naufal/latasya-erp/internal/journal"
 	"github.com/naufal/latasya-erp/internal/mcpserver"
+	"github.com/naufal/latasya-erp/internal/mcptools"
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/testutil"
 )
@@ -256,6 +257,186 @@ func TestMCP_ToolsCall_PathParamReachesAPI(t *testing.T) {
 		got.Total != "350000" || got.Status != "sent" {
 		t.Errorf("getInvoice got %+v", got)
 	}
+}
+
+// TestMCP_ToolsCall_BodylessMutation covers POST tools without a request body
+// (sendInvoice, issueCreditNote, ...): the replayed request must carry a
+// non-nil Body, or the idempotency middleware panics and the proxy reports 502.
+func TestMCP_ToolsCall_BodylessMutation(t *testing.T) {
+	ts, db, token := newStack(t, []string{model.CapInvoicesManage})
+
+	var contactID, revenueID int
+	if err := db.QueryRow(`INSERT INTO contacts (name, contact_type) VALUES ('Bodyless', 'customer') RETURNING id`).Scan(&contactID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT id FROM accounts WHERE account_type='revenue' LIMIT 1`).Scan(&revenueID); err != nil {
+		t.Fatal(err)
+	}
+	id, err := testutil.CreateInvoice(db,
+		&model.Invoice{ContactID: contactID, InvoiceDate: "2026-12-01", DueDate: "2026-12-11"},
+		[]model.InvoiceLine{{Description: "Antar jemput", Quantity: 100, UnitPrice: 350000, AccountID: revenueID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, body := rpc(t, ts, token, "tools/call", map[string]any{
+		"name":      "sendInvoice",
+		"arguments": map[string]any{"id": id},
+	}, 1)
+	if status != http.StatusOK || !strings.Contains(body, `"result"`) || strings.Contains(body, `"isError":true`) {
+		t.Fatalf("sendInvoice: %d %s", status, body)
+	}
+	inv, err := testutil.GetInvoice(db, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.Status != model.StatusSent {
+		t.Errorf("status: got %q, want sent", inv.Status)
+	}
+}
+
+// TestMCP_EveryToolReplaysReadableBody calls every generated tool with no body
+// argument. Handlers and middleware read r.Body unguarded, as net/http allows,
+// so the replayed request must never carry a nil Body. Iterating the generated
+// table covers tools added later.
+func TestMCP_EveryToolReplaysReadableBody(t *testing.T) {
+	db := testutil.SetupTestDB(t)
+	var adminID int
+	if err := db.QueryRow("SELECT id FROM users WHERE username='admin'").Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := testutil.CreateAPIToken(db, adminID, "every-tool", model.AllCapabilities, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var reached, nilBody bool
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached, nilBody = true, r.Body == nil
+		w.WriteHeader(http.StatusOK)
+	})
+	// No rate limiter: the table may outgrow its per-minute budget.
+	ts := httptest.NewServer(v1.BearerOrCookie(db)(&mcpserver.Server{API: api}))
+	t.Cleanup(ts.Close)
+
+	for i, tool := range mcptools.GeneratedTools {
+		args := map[string]any{}
+		for _, p := range tool.Params {
+			if p.Required {
+				args[p.Name] = "1"
+			}
+		}
+		reached, nilBody = false, false
+		_, body := rpc(t, ts, token, "tools/call", map[string]any{"name": tool.Name, "arguments": args}, i+1)
+		if !reached {
+			t.Errorf("%s never reached the API: %s", tool.Name, body)
+		}
+		if nilBody {
+			t.Errorf("%s replayed a nil request body", tool.Name)
+		}
+	}
+}
+
+// TestMCP_GenerateRecurringRerunPicksUpNewCustomers guards against replaying
+// the first result: the tool has no arguments, so a derived idempotency key
+// would be identical on every call for 24 hours.
+func TestMCP_GenerateRecurringRerunPicksUpNewCustomers(t *testing.T) {
+	ts, db, token := newStack(t, []string{model.CapInvoicesManage})
+
+	addCustomer := func(name string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO contacts (name, contact_type, distance_km) VALUES (?, 'customer', 3)`, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	generate := func(args map[string]any) {
+		t.Helper()
+		status, body := rpc(t, ts, token, "tools/call", map[string]any{"name": "generateRecurringInvoices", "arguments": args}, 1)
+		if status != http.StatusOK || !strings.Contains(body, `"result"`) || strings.Contains(body, `"isError":true`) {
+			t.Fatalf("generateRecurringInvoices: %d %s", status, body)
+		}
+	}
+	wantInvoices := func(step string, want int) {
+		t.Helper()
+		var got int
+		if err := db.QueryRow("SELECT COUNT(*) FROM invoices").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("%s: got %d invoices, want %d", step, got, want)
+		}
+	}
+
+	addCustomer("First")
+	generate(map[string]any{})
+	wantInvoices("first run", 1)
+
+	addCustomer("Second")
+	generate(map[string]any{})
+	wantInvoices("rerun after adding a customer", 2)
+
+	generate(map[string]any{})
+	wantInvoices("rerun with nothing new", 2)
+
+	// An explicit key keeps its documented replay behaviour.
+	keyed := map[string]any{"_idempotency_key": "recurring-explicit"}
+	generate(keyed)
+	addCustomer("Third")
+	generate(keyed)
+	wantInvoices("explicit key replay", 2)
+}
+
+// TestMCP_ReplayIsVisibleAndAvoidable covers writes that a derived key turns
+// into a replay: an identical second transaction, and re-creating a deleted
+// one. The caller must be told, and a new key must record it.
+func TestMCP_ReplayIsVisibleAndAvoidable(t *testing.T) {
+	ts, db, token := newStack(t, []string{model.CapIncomeManage})
+
+	var cashID, revenueID int
+	if err := db.QueryRow("SELECT id FROM accounts WHERE is_cash=1 LIMIT 1").Scan(&cashID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT id FROM accounts WHERE account_type='revenue' LIMIT 1").Scan(&revenueID); err != nil {
+		t.Fatal(err)
+	}
+	create := func(step, key string, wantReplay bool, wantEntries int) {
+		t.Helper()
+		args := map[string]any{"body": map[string]any{
+			"entry_date": "2026-12-01", "description": "instalment",
+			"amount": "100000", "revenue_account": revenueID, "deposit_account": cashID,
+		}}
+		if key != "" {
+			args["_idempotency_key"] = key
+		}
+		_, body := rpc(t, ts, token, "tools/call", map[string]any{"name": "createIncome", "arguments": args}, 1)
+		if !strings.Contains(body, `"result"`) || strings.Contains(body, `"isError":true`) {
+			t.Fatalf("%s: %s", step, body)
+		}
+		if got := strings.Contains(body, "REPLAYED"); got != wantReplay {
+			t.Errorf("%s: replay note present = %v, want %v", step, got, wantReplay)
+		}
+		var entries int
+		if err := db.QueryRow("SELECT COUNT(*) FROM journal_entries").Scan(&entries); err != nil {
+			t.Fatal(err)
+		}
+		if entries != wantEntries {
+			t.Errorf("%s: got %d entries, want %d", step, entries, wantEntries)
+		}
+	}
+
+	create("first", "", false, 1)
+	create("identical repeat", "", true, 1)
+	create("repeat with new key", "second-instalment", false, 2)
+
+	var id int
+	if err := db.QueryRow("SELECT MIN(id) FROM journal_entries").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := rpc(t, ts, token, "tools/call", map[string]any{"name": "deleteIncome", "arguments": map[string]any{"id": id}}, 1); strings.Contains(body, `"isError":true`) {
+		t.Fatalf("deleteIncome: %s", body)
+	}
+	create("re-create after delete", "", true, 1)
+	create("re-create with new key", "re-created", false, 2)
 }
 
 func TestMCP_ParseErrors(t *testing.T) {

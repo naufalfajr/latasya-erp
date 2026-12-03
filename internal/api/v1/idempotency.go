@@ -102,6 +102,7 @@ func Idempotency(store *idempotency.Store) func(http.Handler) http.Handler {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Idempotency-Replayed", "true")
 				w.WriteHeader(rec.ResponseStatus)
 				_, _ = w.Write(rec.ResponseBody)
 				return

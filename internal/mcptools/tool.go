@@ -62,8 +62,10 @@ func (t ToolDef) InputSchema() json.RawMessage {
 	}
 	if t.Mutation {
 		props["_idempotency_key"] = map[string]any{
-			"type":        "string",
-			"description": "Optional. Pass the SAME value across retries to replay instead of duplicating.",
+			"type": "string",
+			"description": "Optional. Pass the SAME value across retries to replay instead of duplicating. " +
+				"Repeating an identical financial create or payment within 24h replays the first result and records nothing new, " +
+				"even if that record was since deleted: for a deliberate repeat, pass a NEW unique value.",
 		}
 	}
 	schema := map[string]any{

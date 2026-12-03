@@ -107,7 +107,7 @@ All errors return:
 
 ### Idempotency
 
-Financial mutations (invoices, bills, journals, credit-notes) support `Idempotency-Key` header. Replaying the same key within 24h returns the original response without re-executing.
+Financial mutations (invoices, bills, journals, credit-notes) support `Idempotency-Key` header. Replaying the same key within 24h returns the original response without re-executing, marked with `Idempotency-Replayed: true`.
 
 ### OpenAPI Spec
 
