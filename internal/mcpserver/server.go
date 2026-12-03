@@ -24,8 +24,12 @@ const (
 	ProtocolVersion    = "2025-06-18"
 	serverName         = "latasya-erp"
 	maxBody            = 1 << 20
-	serverInstructions = `Tools map 1:1 to Latasya ERP API operations and are scoped to your token's capabilities (server-enforced). Amounts are integer IDR strings ("50000"); quantities decimal strings like "1.50"; dates YYYY-MM-DD. Resolve ids first (list tools) when a name is given. For mutations you may retry, pass the same _idempotency_key to replay instead of duplicating.`
+	serverInstructions = `Tools map 1:1 to Latasya ERP API operations and are scoped to your token's capabilities (server-enforced). Amounts are integer IDR strings ("50000"); quantities decimal strings like "1.50"; dates YYYY-MM-DD. Resolve ids first (list tools) when a name is given. For mutations you may retry, pass the same _idempotency_key to replay instead of duplicating. To deliberately repeat an identical create or payment within 24h, pass a new unique _idempotency_key; otherwise the first result is replayed and nothing new is recorded.`
 )
+
+// replayedNote follows a stored response, which otherwise looks exactly like a
+// fresh write.
+const replayedNote = "REPLAYED: an identical call already succeeded within 24h, so nothing new was recorded and the record above may have changed or been deleted since. If this was a deliberate repeat, call again with a new unique _idempotency_key."
 
 // Server handles POST /mcp. API is the /api/v1 handler tree (the apiMux);
 // replayed requests carry the caller's Authorization header so they
@@ -185,7 +189,9 @@ func (s *Server) toolsCall(r *http.Request, params json.RawMessage) (any, *jsonr
 		return mcptools.ErrorResult(err.Error()), nil
 	}
 
-	var body io.Reader
+	// Handlers rely on net/http's guarantee that a server request's Body is
+	// never nil; http.NewRequest(nil) breaks it, so default to NoBody.
+	var body io.Reader = http.NoBody
 	if b := mcptools.BodyArg(tool, args); b != nil {
 		encoded, err := json.Marshal(b)
 		if err != nil {
@@ -200,15 +206,21 @@ func (s *Server) toolsCall(r *http.Request, params json.RawMessage) (any, *jsonr
 	}
 	replay = replay.WithContext(r.Context())
 	replay.Header.Set("Authorization", r.Header.Get("Authorization"))
-	if body != nil {
+	if body != http.NoBody {
 		replay.Header.Set("Content-Type", "application/json")
 	}
 	if tool.Mutation {
-		key := mcptools.IdempotencyKey(tokenIDFrom(r), p.Name, args)
-		if explicit, ok := args["_idempotency_key"].(string); ok && explicit != "" {
-			key = explicit
+		key, _ := args["_idempotency_key"].(string)
+		// generateRecurringInvoices takes no arguments, so a derived key would
+		// replay the day's first result and miss customers added since. Reruns
+		// are safe without one: invoice_recurring_claims allows one recurring
+		// invoice per customer per month.
+		if key == "" && p.Name != "generateRecurringInvoices" {
+			key = mcptools.IdempotencyKey(tokenIDFrom(r), p.Name, args)
 		}
-		replay.Header.Set("Idempotency-Key", key)
+		if key != "" {
+			replay.Header.Set("Idempotency-Key", key)
+		}
 	}
 
 	rec := httptest.NewRecorder()
@@ -218,7 +230,11 @@ func (s *Server) toolsCall(r *http.Request, params json.RawMessage) (any, *jsonr
 		if tool.IsPDF {
 			return mcptools.PDFResult(path, rec.Body.Bytes()), nil
 		}
-		return mcptools.TextResult(rec.Body.Bytes()), nil
+		result := mcptools.TextResult(rec.Body.Bytes())
+		if rec.Header().Get("Idempotency-Replayed") != "" {
+			result["content"] = append(result["content"].([]any), map[string]any{"type": "text", "text": replayedNote})
+		}
+		return result, nil
 	}
 	return mcptools.ErrorResult(fmt.Sprintf("erp api %d: %s", rec.Code, strings.TrimSpace(rec.Body.String()))), nil
 }

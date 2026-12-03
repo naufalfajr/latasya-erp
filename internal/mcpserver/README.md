@@ -33,7 +33,12 @@ handlers know nothing about MCP.
 - Mutations send a deterministic `Idempotency-Key`
   (`SHA-256(token_id ‖ operationId ‖ canonical args)`), so a retried call
   replays the original response instead of double-posting. An optional
-  `_idempotency_key` argument overrides it.
+  `_idempotency_key` argument overrides it. Replayed results carry a
+  second text block saying nothing new was recorded (API header
+  `Idempotency-Replayed: true`). `generateRecurringInvoices` sends no
+  derived key, so reruns pick up new customers; generation skips customers
+  already invoiced that month, and the database allows one recurring invoice
+  per customer per month.
 
 Tools stay 1:1 with operations. A multi-step flow whose partial failure leaves
 meaningful state becomes an API endpoint (one transaction, one audit row), then
