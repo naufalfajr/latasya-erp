@@ -18,28 +18,28 @@
         hx-trigger="change"
         hx-target="#journal-table"
         hx-swap="outerHTML"
-        hx-include="[name='to'],[name='search'],[name='account']" hx-push-url="true"></label></div>
+        hx-include="[name='to'],[name='search'],[name='account'],[name='cash']" hx-push-url="true"></label></div>
     <div class="asta-field"><div class="asta-field-head"><span class="asta-label" aria-hidden="true">To</span></div><label class="asta-input asta-input-sm"><input type="date" name="to" value="{{$data.Filter.DateTo}}" placeholder="To" aria-label="To date"
         class="asta-input-control"
         hx-get="{{$.BasePath}}/journals"
         hx-trigger="change"
         hx-target="#journal-table"
         hx-swap="outerHTML"
-        hx-include="[name='from'],[name='search'],[name='account']" hx-push-url="true"></label></div>
+        hx-include="[name='from'],[name='search'],[name='account'],[name='cash']" hx-push-url="true"></label></div>
     <div class="asta-field col-span-2 md:col-span-1"><div class="asta-field-head"><span class="asta-label" aria-hidden="true">Search</span></div><label class="asta-input asta-input-sm"><input type="text" name="search" value="{{$data.Filter.Search}}" placeholder="Search…" aria-label="Search journal entries"
         class="asta-input-control"
         hx-get="{{$.BasePath}}/journals"
         hx-trigger="keyup changed delay:300ms"
         hx-target="#journal-table"
         hx-swap="outerHTML"
-        hx-include="[name='from'],[name='to'],[name='account']" hx-push-url="true"></label></div>
+        hx-include="[name='from'],[name='to'],[name='account'],[name='cash']" hx-push-url="true"></label></div>
     <div class="asta-field col-span-2 md:col-span-1"><div class="asta-field-head"><span class="asta-label" aria-hidden="true">Account</span></div><div class="asta-select asta-select-sm">
         <select name="account" class="asta-select-control" aria-label="Filter by account"
             hx-get="{{$.BasePath}}/journals"
             hx-trigger="change"
             hx-target="#journal-table"
             hx-swap="outerHTML"
-            hx-include="[name='from'],[name='to'],[name='search']" hx-push-url="true">
+            hx-include="[name='from'],[name='to'],[name='search'],[name='cash']" hx-push-url="true">
             <option value="">All accounts</option>
             {{range $data.AccountGroups}}
             <optgroup label="{{.Label}}">
@@ -55,6 +55,11 @@
     </div></div>
     <a href="{{$.BasePath}}/journals" class="asta-btn asta-btn-ghost asta-btn-sm"><span class="asta-btn-label">Reset filters</span></a>
 </div>
+
+{{if $data.Filter.CashOnly}}
+<input type="hidden" name="cash" value="1">
+<p class="mb-4 text-[13px] text-mute">Showing posted cash entries only. Reset filters to see all entries.</p>
+{{end}}
 
 {{template "journal-table" .}}
 {{end}}
@@ -129,7 +134,7 @@
             {{if $pg.HasPrev}}
             <button type="button" class="asta-pagination-link" aria-label="Previous page"
                 hx-get="{{$.BasePath}}/journals" hx-target="#journal-table" hx-swap="outerHTML"
-                hx-include="[name='from'],[name='to'],[name='search'],[name='account']"
+                hx-include="[name='from'],[name='to'],[name='search'],[name='account'],[name='cash']"
                 hx-vals='{"page": "{{$pg.PrevPage}}"}' hx-push-url="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
             {{else}}
             <span role="link" aria-disabled="true" class="asta-pagination-link" aria-label="Previous page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></span>
@@ -137,7 +142,7 @@
             {{if $pg.HasNext}}
             <button type="button" class="asta-pagination-link" aria-label="Next page"
                 hx-get="{{$.BasePath}}/journals" hx-target="#journal-table" hx-swap="outerHTML"
-                hx-include="[name='from'],[name='to'],[name='search'],[name='account']"
+                hx-include="[name='from'],[name='to'],[name='search'],[name='account'],[name='cash']"
                 hx-vals='{"page": "{{$pg.NextPage}}"}' hx-push-url="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
             {{else}}
             <span role="link" aria-disabled="true" class="asta-pagination-link" aria-label="Next page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></span>

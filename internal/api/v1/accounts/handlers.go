@@ -22,6 +22,8 @@ type accountInput struct {
 	Description   string `json:"description"`
 	IsActive      *bool  `json:"is_active"`
 	IsCash        *bool  `json:"is_cash"`
+	// Omitted or null keeps the current value; "" restores the default.
+	CashFlowCategory *string `json:"cash_flow_category"`
 }
 
 func actor(r *http.Request) account.Actor {
@@ -83,11 +85,14 @@ func createDraft(inp accountInput) account.Draft {
 	if inp.IsActive != nil {
 		isActive = *inp.IsActive
 	}
-	isCash := false
+	isCash, category := false, ""
+	if inp.CashFlowCategory != nil {
+		category = *inp.CashFlowCategory
+	}
 	if inp.IsCash != nil {
 		isCash = *inp.IsCash
 	}
-	return account.Draft{Code: inp.Code, Name: inp.Name, AccountType: inp.AccountType, NormalBalance: inp.NormalBalance, Description: inp.Description, IsActive: isActive, IsCash: isCash}
+	return account.Draft{Code: inp.Code, Name: inp.Name, AccountType: inp.AccountType, NormalBalance: inp.NormalBalance, Description: inp.Description, IsActive: isActive, IsCash: isCash, CashFlowCategory: category}
 }
 
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -128,14 +133,17 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		v1.WriteError(w, r, http.StatusBadRequest, v1.CodeInvalidRequest, "invalid request body", nil)
 		return
 	}
-	isActive, isCash := existing.IsActive, existing.IsCash
+	isActive, isCash, category := existing.IsActive, existing.IsCash, existing.CashFlowOverride()
+	if inp.CashFlowCategory != nil {
+		category = *inp.CashFlowCategory
+	}
 	if inp.IsActive != nil {
 		isActive = *inp.IsActive
 	}
 	if inp.IsCash != nil {
 		isCash = *inp.IsCash
 	}
-	draft := account.Draft{Code: inp.Code, Name: inp.Name, AccountType: inp.AccountType, NormalBalance: inp.NormalBalance, Description: inp.Description, IsActive: isActive, IsCash: isCash}
+	draft := account.Draft{Code: inp.Code, Name: inp.Name, AccountType: inp.AccountType, NormalBalance: inp.NormalBalance, Description: inp.Description, IsActive: isActive, IsCash: isCash, CashFlowCategory: category}
 	updated, err := h.Accounts.Update(r.Context(), actor(r), id, draft)
 	if err != nil {
 		writeModuleError(w, r, err, "failed to update account")

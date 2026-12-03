@@ -50,7 +50,14 @@ func asset(p string) string {
 
 func FuncMap() template.FuncMap {
 	return template.FuncMap{
-		"formatIDR":    formatIDR,
+		"formatIDR": formatIDR,
+		// formatAccounting is formatIDR with negatives in parentheses.
+		"formatAccounting": func(n int) string {
+			if n < 0 {
+				return "(" + formatIDR(-n) + ")"
+			}
+			return formatIDR(n)
+		},
 		"contactPrice": contact.Price,
 		"formatQty":    formatQty,
 		"formatDate":   formatDate,

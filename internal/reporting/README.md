@@ -12,3 +12,22 @@ module shared by both transports.
 - Account selection remains in `internal/account`; reporting accepts an
   account ID for general-ledger projections.
 - The module is read-only and uses the concrete SQLite schema directly.
+
+## Cash flow classification
+
+The cash flow statement uses the direct method (IAS 7 / PSAK 207). Posted
+journals that touch a cash account are classified by their non-cash accounts:
+
+- Financing: equity accounts, `2-2xxx` loans, and `2-1300` shareholder advances.
+- Investing: `1-2xxx` fixed assets.
+- Operating: everything else.
+
+`accounts.cash_flow_category` overrides this mapping per account. Receipts and
+payments stay on separate lines. Cash received is split over the journal's
+non-cash credits and cash paid over its non-cash debits, pro rata in integer
+rupiah, so a loan-financed part of a purchase is left out. Cash beyond the
+non-cash lines is a transfer and appears only in the per-account breakdown.
+
+Closing cash is read from the ledger, not derived from the sections. A warning
+is raised when an account's balance, after each journal in date and ID order,
+drops below zero.

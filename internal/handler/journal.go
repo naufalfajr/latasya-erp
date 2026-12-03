@@ -43,7 +43,7 @@ const journalLinePartial = "templates/journals/line_partial.html"
 
 func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
 	filter := journal.Filter{DateFrom: r.URL.Query().Get("from"), DateTo: r.URL.Query().Get("to"),
-		SourceType: r.URL.Query().Get("source"), Search: r.URL.Query().Get("search")}
+		SourceType: r.URL.Query().Get("source"), Search: r.URL.Query().Get("search"), CashOnly: r.URL.Query().Get("cash") == "1"}
 	accountValue := r.URL.Query().Get("account")
 	accountOptions, err := h.Journals.AccountFilterOptions(r.Context())
 	if err != nil {
@@ -82,7 +82,7 @@ func (h *Handler) ListJournals(w http.ResponseWriter, r *http.Request) {
 	data := journalPageData{
 		Entries: result.Entries, Filter: filter, AccountGroups: groupJournalAccounts(accountOptions),
 		AccountValue: accountValue, AccountError: accountError,
-		HasFilters: accountValue != "" || filter.DateFrom != "" || filter.DateTo != "" || filter.Search != "",
+		HasFilters: accountValue != "" || filter.DateFrom != "" || filter.DateTo != "" || filter.Search != "" || filter.CashOnly,
 		ReturnTo:   currentListURL(r, h.BasePath),
 		Pagination: pg,
 	}

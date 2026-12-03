@@ -10,9 +10,19 @@ type Account struct {
 	IsSystem      bool   `json:"is_system"`
 	IsActive      bool   `json:"is_active"`
 	IsCash        bool   `json:"is_cash"`
-	Description   string `json:"description"`
-	CreatedAt     string `json:"created_at"`
-	UpdatedAt     string `json:"updated_at"`
+	// CashFlowCategory overrides the cash flow statement section; nil uses the default.
+	CashFlowCategory *string `json:"cash_flow_category"`
+	Description      string  `json:"description"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
+}
+
+// CashFlowOverride returns the override, or "" when the default applies.
+func (a *Account) CashFlowOverride() string {
+	if a.CashFlowCategory == nil {
+		return ""
+	}
+	return *a.CashFlowCategory
 }
 
 func AccountTypeLabel(t string) string {

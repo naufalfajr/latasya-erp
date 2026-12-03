@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -163,6 +164,13 @@ func TestCashFlow(t *testing.T) {
 	var env struct {
 		Data struct {
 			ClosingCash string `json:"closing_cash"`
+			Operating   *struct {
+				Lines []any  `json:"lines"`
+				Net   string `json:"net"`
+			} `json:"operating"`
+			Accounts []struct {
+				Inflow string `json:"inflow"`
+			} `json:"accounts"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
@@ -170,6 +178,12 @@ func TestCashFlow(t *testing.T) {
 	}
 	if env.Data.ClosingCash == "" {
 		t.Error("expected closing_cash string")
+	}
+	if op := env.Data.Operating; op == nil || op.Lines == nil || op.Net != "0" {
+		t.Errorf("expected an empty operating section, got %+v", op)
+	}
+	if len(env.Data.Accounts) != 3 || env.Data.Accounts[0].Inflow != "0" {
+		t.Errorf("expected every cash account with zero activity, got %+v", env.Data.Accounts)
 	}
 }
 
@@ -186,12 +200,13 @@ func TestCashFlowWithoutConfigurationReturnsUnavailableFigures(t *testing.T) {
 			CashConfigured bool    `json:"cash_configured"`
 			ClosingCash    *string `json:"closing_cash"`
 			TotalMovement  *string `json:"total_movement"`
+			Operating      *any    `json:"operating"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
 		t.Fatal(err)
 	}
-	if env.Data.CashConfigured || env.Data.ClosingCash != nil || env.Data.TotalMovement != nil {
+	if env.Data.CashConfigured || env.Data.ClosingCash != nil || env.Data.TotalMovement != nil || env.Data.Operating != nil {
 		t.Fatalf("unconfigured cash figures must be unavailable: %+v", env.Data)
 	}
 }
@@ -280,5 +295,63 @@ func TestCapabilityEnforcement(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("viewer token with reports.view scope: got %d, want 200", resp.StatusCode)
+	}
+}
+
+// Fields that predate the statement keep their meaning: movements is the net
+// per cash account with zero accounts omitted, transfers included.
+func TestCashFlowContract(t *testing.T) {
+	db := testutil.SetupTestDB(t)
+	ts := newTestServer(t, db)
+	account := func(code string) (id int) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT id FROM accounts WHERE code=?`, code).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	cash, bank, ar := account("1-1001"), account("1-1002"), account("1-1100")
+	for _, lines := range [][]model.JournalLine{
+		{{AccountID: bank, Debit: 1000}, {AccountID: ar, Credit: 1000}},
+		{{AccountID: cash, Debit: 300}, {AccountID: bank, Credit: 300}},
+		{{AccountID: ar, Debit: 500}, {AccountID: cash, Credit: 500}},
+	} {
+		if _, err := testutil.CreateJournalEntry(db, &model.JournalEntry{EntryDate: "2026-11-10", Description: "x", IsPosted: true, CreatedBy: 1}, lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp := doReq(t, ts, http.MethodGet, "/api/v1/reports/cash-flow?from=2026-11-01&to=2026-11-30", adminToken(t, db))
+	defer resp.Body.Close()
+	var env struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+		t.Fatal(err)
+	}
+	line := func(label, in, out, net string) map[string]any {
+		return map[string]any{"label": label, "account_id": float64(ar), "inflow": in, "outflow": out, "net": net}
+	}
+	for key, want := range map[string]any{
+		"movements": []any{
+			map[string]any{"account_code": "1-1001", "account_name": "Cash on Hand", "amount": "-200"},
+			map[string]any{"account_code": "1-1002", "account_name": "Bank Account - BCA", "amount": "700"},
+		},
+		"total_movement": "500", "net_cash_change": "500", "opening_cash": "0", "closing_cash": "500",
+		"from": "2026-11-01", "to": "2026-11-30", "cash_configured": true,
+		"operating": map[string]any{"net": "500", "lines": []any{
+			line("Receipts from customers", "1000", "0", "1000"), line("Refunds to customers", "0", "500", "-500"),
+		}},
+		"investing": map[string]any{"net": "0", "lines": []any{}},
+	} {
+		if !reflect.DeepEqual(env.Data[key], want) {
+			t.Errorf("%s = %v, want %v", key, env.Data[key], want)
+		}
+	}
+	accounts := env.Data["accounts"].([]any)
+	if first := accounts[0].(map[string]any); len(accounts) != 3 || first["transfers_in"] != "300" || first["outflow"] != "500" || first["closing"] != "-200" {
+		t.Errorf("accounts = %v", accounts)
+	}
+	if warnings := env.Data["warnings"].([]any); len(warnings) != 1 || warnings[0].(map[string]any)["lowest_balance"] != "-200" {
+		t.Errorf("warnings = %v", warnings)
 	}
 }
