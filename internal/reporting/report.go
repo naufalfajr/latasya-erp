@@ -186,7 +186,7 @@ type BalanceSheetReport struct {
 // BalanceSheet returns the balance sheet as of a specific date.
 func (m *Module) BalanceSheet(ctx context.Context, asOfDate string) (*BalanceSheetReport, error) {
 	query := `
-		SELECT a.code, a.name, a.account_type, a.normal_balance,
+		SELECT a.code, a.name, a.account_type,
 			COALESCE(SUM(jl.debit), 0) AS total_debit,
 			COALESCE(SUM(jl.credit), 0) AS total_credit
 		FROM accounts a
@@ -194,7 +194,7 @@ func (m *Module) BalanceSheet(ctx context.Context, asOfDate string) (*BalanceShe
 		JOIN journal_entries je ON je.id = jl.entry_id AND je.is_posted = 1
 		WHERE a.account_type IN ('asset', 'liability', 'equity')
 			AND je.entry_date <= ?
-		GROUP BY a.id, a.code, a.name, a.account_type, a.normal_balance
+		GROUP BY a.id, a.code, a.name, a.account_type
 		HAVING total_debit != 0 OR total_credit != 0
 		ORDER BY a.code`
 
@@ -206,18 +206,18 @@ func (m *Module) BalanceSheet(ctx context.Context, asOfDate string) (*BalanceShe
 
 	report := &BalanceSheetReport{}
 	for rows.Next() {
-		var code, name, acctType, normalBalance string
+		var code, name, acctType string
 		var totalDebit, totalCredit int
-		if err := rows.Scan(&code, &name, &acctType, &normalBalance, &totalDebit, &totalCredit); err != nil {
+		if err := rows.Scan(&code, &name, &acctType, &totalDebit, &totalCredit); err != nil {
 			return nil, fmt.Errorf("scan balance sheet: %w", err)
 		}
 
-		// Calculate balance based on normal balance side
-		var balance int
-		if normalBalance == "debit" {
+		// Sign follows the section, not the account's normal balance, so a
+		// contra account (accumulated depreciation, owner drawings) shows
+		// negative and reduces its section total.
+		balance := totalCredit - totalDebit
+		if acctType == accountTypeAsset {
 			balance = totalDebit - totalCredit
-		} else {
-			balance = totalCredit - totalDebit
 		}
 
 		row := BalanceSheetRow{AccountCode: code, AccountName: name, Balance: balance}

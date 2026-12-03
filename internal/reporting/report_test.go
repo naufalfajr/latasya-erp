@@ -254,3 +254,32 @@ func TestCashFlow_UsesClassification(t *testing.T) {
 		t.Fatalf("cash report totals: %+v", report)
 	}
 }
+
+// Accumulated depreciation is a credit-normal asset: it must reduce total
+// assets, and the sheet must still balance.
+func TestBalanceSheet_ContraAssetReducesAssets(t *testing.T) {
+	t.Parallel()
+	db := testutil.SetupTestDB(t)
+	id := func(code string) (n int) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT id FROM accounts WHERE code = ?`, code).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, lines := range [][]model.JournalLine{
+		{{AccountID: id("1-2001"), Debit: 1000}, {AccountID: id("3-1001"), Credit: 1000}},
+		{{AccountID: id("5-8001"), Debit: 100}, {AccountID: id("1-2900"), Credit: 100}},
+	} {
+		if _, err := testutil.CreateJournalEntry(db, &model.JournalEntry{EntryDate: "2026-04-01", Description: "x", IsPosted: true, CreatedBy: 1}, lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := reporting.New(db).BalanceSheet(context.Background(), "2026-04-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Assets.Total != 900 || report.TotalLiabEquity != 900 {
+		t.Fatalf("assets %d, liabilities+equity %d, want 900 and 900", report.Assets.Total, report.TotalLiabEquity)
+	}
+}
