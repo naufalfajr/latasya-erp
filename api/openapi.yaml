@@ -176,6 +176,11 @@ components:
         is_cash:
           type: boolean
           description: True for Cash/Bank accounts. Only debit-normal asset accounts may be classified.
+        cash_flow_category:
+          type: string
+          nullable: true
+          enum: [operating, investing, financing, null]
+          description: Overrides the cash flow statement section. Null uses the default mapping.
         is_system:
           type: boolean
         parent_id:
@@ -208,6 +213,10 @@ components:
         is_cash:
           type: boolean
           description: Classify as Cash/Bank. Valid only when account_type is asset and normal_balance is debit. Omission defaults to false on create and preserves the current classification on update.
+        cash_flow_category:
+          type: string
+          enum: [operating, investing, financing, '']
+          description: Overrides the cash flow statement section. An empty string restores the default mapping. Omission preserves the current value on update.
 
     Meta:
       type: object
@@ -990,12 +999,100 @@ components:
         amount:
           $ref: '#/components/schemas/IDR'
 
-    CashFlowReport:
+    CashFlowLine:
       type: object
       properties:
+        label:
+          type: string
+        account_id:
+          type: integer
+        inflow:
+          $ref: '#/components/schemas/IDR'
+        outflow:
+          $ref: '#/components/schemas/IDR'
+        net:
+          $ref: '#/components/schemas/IDR'
+
+    CashFlowSection:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/CashFlowLine'
+        net:
+          $ref: '#/components/schemas/IDR'
+
+    CashAccountFlow:
+      type: object
+      properties:
+        account_id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        opening:
+          $ref: '#/components/schemas/IDR'
+        inflow:
+          $ref: '#/components/schemas/IDR'
+        outflow:
+          $ref: '#/components/schemas/IDR'
+        transfers_in:
+          $ref: '#/components/schemas/IDR'
+        transfers_out:
+          $ref: '#/components/schemas/IDR'
+        closing:
+          $ref: '#/components/schemas/IDR'
+
+    CashFlowWarning:
+      type: object
+      properties:
+        account_id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        date:
+          $ref: '#/components/schemas/BusinessDate'
+        lowest_balance:
+          $ref: '#/components/schemas/IDR'
+        message:
+          type: string
+
+    CashFlowReport:
+      type: object
+      description: Direct-method cash flow statement (IAS 7 / PSAK 207). Figures are null when cash_configured is false.
+      properties:
+        operating:
+          allOf:
+            - $ref: '#/components/schemas/CashFlowSection'
+          description: Customer receipts, expenses, suppliers and prepayments.
+          nullable: true
+        investing:
+          allOf:
+            - $ref: '#/components/schemas/CashFlowSection'
+          description: Purchase and sale of fixed assets.
+          nullable: true
+        financing:
+          allOf:
+            - $ref: '#/components/schemas/CashFlowSection'
+          description: Equity, shareholder advances and loans.
+          nullable: true
+        accounts:
+          type: array
+          description: Gross activity of every Cash/Bank account, including those without movement. Inflow and outflow include transfers.
+          items:
+            $ref: '#/components/schemas/CashAccountFlow'
+        warnings:
+          type: array
+          description: Cash accounts whose running balance went negative within the period.
+          items:
+            $ref: '#/components/schemas/CashFlowWarning'
         movements:
           type: array
-          description: Debit-minus-credit activity grouped by explicitly classified Cash/Bank account.
+          description: Debit-minus-credit activity grouped by explicitly classified Cash/Bank account. Accounts with zero net are omitted; prefer accounts.
           items:
             $ref: '#/components/schemas/CashFlowRow'
         total_movement:
@@ -1006,6 +1103,7 @@ components:
         net_cash_change:
           allOf:
             - $ref: '#/components/schemas/IDR'
+          description: Sum of the operating, investing and financing net.
           nullable: true
         opening_cash:
           allOf:
@@ -1014,6 +1112,7 @@ components:
         closing_cash:
           allOf:
             - $ref: '#/components/schemas/IDR'
+          description: Ledger balance of all cash accounts at the to date; equals opening_cash plus net_cash_change.
           nullable: true
         cash_configured:
           type: boolean
@@ -3141,7 +3240,7 @@ paths:
   /reports/cash-flow:
     get:
       operationId: getCashFlow
-      summary: Cash flow statement for a date range
+      summary: Cash flow statement (direct method) for a date range, by operating, investing and financing activity, with a per-cash-account breakdown
       x-latasya-capability: reports.view
       parameters:
         - name: from

@@ -1,4 +1,4 @@
-// Package pdf generates invoice PDFs using only the Go standard library.
+// Package pdf generates invoice and report PDFs using only the Go standard library.
 // It writes a minimal PDF 1.4 document with the built-in Helvetica fonts
 // (WinAnsi encoding), so no external dependency or font file is required and
 // the single-binary deploy model is preserved. Text is restricted to the
@@ -18,10 +18,17 @@ const (
 )
 
 type doc struct {
+	pages   [][]byte // finished pages
 	content bytes.Buffer
 }
 
 func newDoc() *doc { return &doc{} }
+
+// newPage finishes the current page and starts an empty one.
+func (d *doc) newPage() {
+	d.pages = append(d.pages, bytes.Clone(d.content.Bytes()))
+	d.content.Reset()
+}
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
 
@@ -116,18 +123,20 @@ func (d *doc) render() []byte {
 
 	b.WriteString("%PDF-1.4\n")
 	obj("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
-	obj("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
-	obj(fmt.Sprintf("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] "+
-		"/Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>\nendobj\n",
-		num(pageWidth), num(pageHeight)))
-
-	cs := d.content.Bytes()
-	obj(fmt.Sprintf("4 0 obj\n<< /Length %d >>\nstream\n", len(cs)))
-	b.Write(cs)
-	b.WriteString("endstream\nendobj\n")
-
-	obj("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
-	obj("6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n")
+	pages := append(d.pages[:len(d.pages):len(d.pages)], d.content.Bytes())
+	var kids []string
+	for i := range pages {
+		kids = append(kids, fmt.Sprintf("%d 0 R", 5+2*i))
+	}
+	obj(fmt.Sprintf("2 0 obj\n<< /Type /Pages /Kids [%s] /Count %d >>\nendobj\n", strings.Join(kids, " "), len(pages)))
+	obj("3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
+	obj("4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n")
+	for i, cs := range pages {
+		obj(fmt.Sprintf("%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] "+
+			"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>\nendobj\n",
+			5+2*i, num(pageWidth), num(pageHeight), 6+2*i))
+		obj(fmt.Sprintf("%d 0 obj\n<< /Length %d >>\nstream\n%sendstream\nendobj\n", 6+2*i, len(cs), cs))
+	}
 
 	xref := b.Len()
 	count := len(offsets) + 1

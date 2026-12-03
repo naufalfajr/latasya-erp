@@ -32,6 +32,11 @@ func where(f Filter) (string, []any) {
 			WHERE jl_account.entry_id=je.id AND jl_account.account_id=?)`
 		args = append(args, f.AccountID)
 	}
+	if f.CashOnly {
+		clause += ` AND je.is_posted=1 AND EXISTS (SELECT 1 FROM journal_lines jl_cash
+			JOIN accounts a_cash ON a_cash.id=jl_cash.account_id AND a_cash.is_cash=1
+			WHERE jl_cash.entry_id=je.id)`
+	}
 	if f.Search != "" {
 		clause += " AND (je.reference LIKE ? OR je.description LIKE ?)"
 		search := "%" + f.Search + "%"
@@ -99,7 +104,7 @@ func (m *Module) Get(ctx context.Context, id int) (*model.JournalEntry, error) {
 // history, ordered by account type and code.
 func (m *Module) AccountFilterOptions(ctx context.Context) ([]model.Account, error) {
 	rows, err := m.db.QueryContext(ctx, `SELECT a.id,a.code,a.name,a.account_type,a.normal_balance,a.parent_id,
-		a.is_system,a.is_active,a.is_cash,COALESCE(a.description,''),a.created_at,a.updated_at
+		a.is_system,a.is_active,a.is_cash,a.cash_flow_category,COALESCE(a.description,''),a.created_at,a.updated_at
 		FROM accounts a
 		WHERE a.is_active=1 OR EXISTS (SELECT 1 FROM journal_lines jl WHERE jl.account_id=a.id)
 		ORDER BY CASE a.account_type
@@ -113,7 +118,7 @@ func (m *Module) AccountFilterOptions(ctx context.Context) ([]model.Account, err
 	for rows.Next() {
 		var a model.Account
 		if err := rows.Scan(&a.ID, &a.Code, &a.Name, &a.AccountType, &a.NormalBalance, &a.ParentID,
-			&a.IsSystem, &a.IsActive, &a.IsCash, &a.Description, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			&a.IsSystem, &a.IsActive, &a.IsCash, &a.CashFlowCategory, &a.Description, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan journal account filter option: %w", err)
 		}
 		accounts = append(accounts, a)

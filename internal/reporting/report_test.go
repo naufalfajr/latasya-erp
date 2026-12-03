@@ -250,7 +250,7 @@ func TestCashFlow_UsesClassification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.CashConfigured || report.TotalMovement != 1000 || report.NetCashChange != 1000 || report.ClosingCash != 1000 {
+	if !report.CashConfigured || report.Operating.Net != 1000 || report.Totals.TransfersIn != 300 || report.NetCashChange != 1000 || report.ClosingCash != 1000 {
 		t.Fatalf("cash report totals: %+v", report)
 	}
 }

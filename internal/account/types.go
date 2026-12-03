@@ -23,4 +23,6 @@ type Draft struct {
 	Description   string
 	IsActive      bool
 	IsCash        bool
+	// CashFlowCategory is operating, investing, financing, or "" for the default.
+	CashFlowCategory string
 }

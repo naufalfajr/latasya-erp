@@ -48,11 +48,11 @@ func (h *Handler) NewAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func accountDraft(r *http.Request) account.Draft {
-	return account.Draft{Code: r.FormValue("code"), Name: r.FormValue("name"), AccountType: r.FormValue("account_type"), NormalBalance: r.FormValue("normal_balance"), Description: r.FormValue("description"), IsActive: r.FormValue("is_active") == "on", IsCash: r.FormValue("is_cash") == "on"}
+	return account.Draft{Code: r.FormValue("code"), Name: r.FormValue("name"), AccountType: r.FormValue("account_type"), NormalBalance: r.FormValue("normal_balance"), Description: r.FormValue("description"), IsActive: r.FormValue("is_active") == "on", IsCash: r.FormValue("is_cash") == "on", CashFlowCategory: r.FormValue("cash_flow_category")}
 }
 
 func accountView(id int, d account.Draft) *model.Account {
-	return &model.Account{ID: id, Code: d.Code, Name: d.Name, AccountType: d.AccountType, NormalBalance: d.NormalBalance, Description: d.Description, IsActive: d.IsActive, IsCash: d.IsCash}
+	return &model.Account{ID: id, Code: d.Code, Name: d.Name, AccountType: d.AccountType, NormalBalance: d.NormalBalance, Description: d.Description, IsActive: d.IsActive, IsCash: d.IsCash, CashFlowCategory: &d.CashFlowCategory}
 }
 
 func accountActor(r *http.Request) account.Actor {

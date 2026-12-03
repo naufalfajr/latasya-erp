@@ -75,6 +75,22 @@
                 {{if index $data.Errors "is_cash"}}<p class="asta-error" role="alert">{{index $data.Errors "is_cash"}}</p>{{end}}
             </div>
 
+            <div class="asta-field">
+                <div class="asta-field-head"><label class="asta-label" for="cash_flow_category">Cash flow section</label></div>
+                {{$category := $data.Account.CashFlowOverride}}
+                <div class="asta-select">
+                    <select id="cash_flow_category" name="cash_flow_category" class="asta-select-control" aria-describedby="cash-flow-category-hint"{{if index $data.Errors "cash_flow_category"}} aria-invalid="true"{{end}}>
+                        <option value="">Default for this account</option>
+                        <option value="operating" {{if eq $category "operating"}}selected{{end}}>Operating</option>
+                        <option value="investing" {{if eq $category "investing"}}selected{{end}}>Investing</option>
+                        <option value="financing" {{if eq $category "financing"}}selected{{end}}>Financing</option>
+                    </select>
+                    {{template "select-chevron"}}
+                </div>
+                <p id="cash-flow-category-hint" class="asta-hint">Where this account appears in the cash flow report. Not used for cash / bank accounts.</p>
+                {{if index $data.Errors "cash_flow_category"}}<p class="asta-error" role="alert">{{index $data.Errors "cash_flow_category"}}</p>{{end}}
+            </div>
+
             <label class="asta-checkbox">
                 <span class="asta-checkbox-box"><input type="checkbox" name="is_active" class="asta-checkbox-input"
                     {{if $data.Account.IsActive}}checked{{end}}>{{template "check-icon"}}</span>

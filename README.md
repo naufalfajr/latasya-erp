@@ -250,7 +250,7 @@ Predefined for an Indonesian transport business:
 - **Trial Balance** — verify debits = credits for a period
 - **Profit & Loss** — revenue minus expenses = net income
 - **Balance Sheet** — Assets = Liabilities + Equity + Retained Earnings
-- **Cash Flow** — opening cash + inflows - outflows = closing cash
+- **Cash Flow** — direct-method statement (operating, investing, financing) plus opening, inflow, outflow and closing per cash account
 - **General Ledger** — per-account transaction list with running balance
 
 ## Development Notes

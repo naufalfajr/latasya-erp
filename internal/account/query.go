@@ -39,7 +39,7 @@ func (m *Module) List(ctx context.Context, f Filter) (*ListResult, error) {
 	if err := m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM accounts WHERE 1=1"+clause, args...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("count accounts: %w", err)
 	}
-	query := `SELECT id,code,name,account_type,normal_balance,parent_id,is_system,is_active,is_cash,COALESCE(description,''),created_at,updated_at
+	query := `SELECT id,code,name,account_type,normal_balance,parent_id,is_system,is_active,is_cash,cash_flow_category,COALESCE(description,''),created_at,updated_at
 		FROM accounts WHERE 1=1` + clause + ` ORDER BY code`
 	listArgs := append([]any(nil), args...)
 	if f.Limit > 0 {
@@ -96,12 +96,12 @@ type scanner interface{ Scan(...any) error }
 
 func scanAccount(row scanner, a *model.Account) error {
 	return row.Scan(&a.ID, &a.Code, &a.Name, &a.AccountType, &a.NormalBalance, &a.ParentID,
-		&a.IsSystem, &a.IsActive, &a.IsCash, &a.Description, &a.CreatedAt, &a.UpdatedAt)
+		&a.IsSystem, &a.IsActive, &a.IsCash, &a.CashFlowCategory, &a.Description, &a.CreatedAt, &a.UpdatedAt)
 }
 
 func getWith(ctx context.Context, q queryer, id int) (*model.Account, error) {
 	a := &model.Account{}
-	err := scanAccount(q.QueryRowContext(ctx, `SELECT id,code,name,account_type,normal_balance,parent_id,is_system,is_active,is_cash,COALESCE(description,''),created_at,updated_at FROM accounts WHERE id=?`, id), a)
+	err := scanAccount(q.QueryRowContext(ctx, `SELECT id,code,name,account_type,normal_balance,parent_id,is_system,is_active,is_cash,cash_flow_category,COALESCE(description,''),created_at,updated_at FROM accounts WHERE id=?`, id), a)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

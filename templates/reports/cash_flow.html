@@ -3,9 +3,27 @@
 {{$data := .Data}}
 {{$report := (index $data "Report")}}
 
+{{$from := index $data "From"}}
+{{$to := index $data "To"}}
+
 <div class="page-head">
     <h1 class="page-title">Cash flow</h1>
+    {{if $report.CashConfigured}}
+    <div class="page-actions">
+        <a class="asta-btn asta-btn-outline asta-btn-sm" href="{{$.BasePath}}/reports/cash-flow.pdf?from={{$from}}&to={{$to}}"><span class="asta-btn-label">Export PDF</span></a>
+        <a class="asta-btn asta-btn-outline asta-btn-sm" href="{{$.BasePath}}/reports/cash-flow.xlsx?from={{$from}}&to={{$to}}"><span class="asta-btn-label">Export Excel</span></a>
+    </div>
+    {{end}}
 </div>
+
+{{$custom := true}}
+<nav class="asta-segmented asta-segmented-sm mb-4" aria-label="Period presets">
+    {{range index $data "Presets"}}
+    {{$current := and $custom (eq .From $from) (eq .To $to)}}{{if $current}}{{$custom = false}}{{end}}
+    <a class="asta-segmented-item" href="{{$.BasePath}}/reports/cash-flow?from={{.From}}&to={{.To}}"{{if $current}} aria-current="page"{{end}}>{{.Label}}</a>
+    {{end}}
+    <a class="asta-segmented-item" href="#from"{{if $custom}} aria-current="page"{{end}}>Custom</a>
+</nav>
 
 <form class="mb-4 flex flex-wrap items-end gap-3" aria-label="Report period">
     <div class="asta-field">
@@ -26,51 +44,113 @@
     {{if $.User.IsAdmin}}<a class="asta-btn asta-btn-outline asta-btn-xs" href="{{$.BasePath}}/accounts"><span class="asta-btn-label">Configure accounts</span></a>{{end}}
 </div>
 {{else}}
-<div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-    <div class="asta-stat-card">
-        <p class="asta-stat-card-label">Opening cash</p>
-        <p class="asta-stat-card-value font-mono text-[22px]">{{formatIDR $report.OpeningCash}}</p>
-    </div>
-    <div class="asta-stat-card">
-        <p class="asta-stat-card-label">Net change</p>
-        <p class="asta-stat-card-value font-mono text-[22px]">{{formatIDR $report.NetCashChange}}</p>
-    </div>
-    <div class="asta-stat-card">
-        <p class="asta-stat-card-label">Closing cash</p>
-        <p class="asta-stat-card-value font-mono text-[22px]">{{formatIDR $report.ClosingCash}}</p>
+{{if $report.Warnings}}
+<div class="asta-alert asta-alert-warning mb-4" role="status">
+    {{template "alert-icon"}}
+    <div class="asta-alert-body">
+        {{range $report.Warnings}}
+        <p class="asta-alert-text">{{.Name}} went negative: lowest balance {{formatAccounting .LowestBalance}} on {{formatDate .Date}}. An entry may be missing or misdated.</p>
+        {{end}}
     </div>
 </div>
+{{end}}
 
-<section aria-labelledby="cash-movements-heading">
-    <h2 id="cash-movements-heading" class="section-title mb-3">Cash movements</h2>
+<section aria-labelledby="cash-statement-heading" class="mb-6">
+    <h2 id="cash-statement-heading" class="section-title mb-3">Statement of cash flows</h2>
     <div class="asta-table-wrap"><div class="asta-table-scroll">
         <table class="asta-table">
             <thead>
                 <tr>
-                    <th class="asta-th w-28" scope="col">Code</th>
-                    <th class="asta-th" scope="col">Account</th>
+                    <th class="asta-th" scope="col">Activity</th>
                     <th class="asta-th asta-th-right" scope="col">Amount</th>
                 </tr>
             </thead>
-            <tbody>
-                {{range $report.Movements}}
-                <tr class="asta-tr">
-                    <td class="asta-td font-mono">{{.AccountCode}}</td>
-                    <td class="asta-td text-ink">{{.AccountName}}</td>
-                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatIDR .Amount}}</td>
-                </tr>
-                {{else}}
-                <tr><td colspan="3" class="asta-td py-10 text-center text-mute">No cash transactions in this period</td></tr>
-                {{end}}
-            </tbody>
+            {{if $report.HasActivity}}
+            {{range $report.Sections}}
+            {{template "cash-flow-section" (dict "Section" . "Base" $.BasePath "From" $from "To" $to)}}
+            {{end}}
+            {{else}}
+            <tbody><tr><td colspan="2" class="asta-td py-10 text-center text-mute">No cash transactions in this period</td></tr></tbody>
+            {{end}}
             <tfoot>
                 <tr>
-                    <td colspan="2" class="asta-td asta-td-right font-medium text-ink">Total cash movements</td>
-                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatIDR $report.TotalMovement}}</td>
+                    <td class="asta-td asta-td-right asta-td-wrap font-medium text-ink">Net increase/(decrease) in cash</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.NetCashChange}}</td>
+                </tr>
+                <tr>
+                    <td class="asta-td asta-td-right asta-td-wrap text-ink">Cash at beginning of period</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting $report.OpeningCash}}</td>
+                </tr>
+                <tr>
+                    <td class="asta-td asta-td-right asta-td-wrap bg-paper-2 text-[15px] font-medium text-ink">Cash at end of period</td>
+                    <td class="asta-td asta-td-right bg-paper-2 font-mono tabular-nums text-[15px] font-medium text-ink">{{formatAccounting $report.ClosingCash}}</td>
                 </tr>
             </tfoot>
         </table>
     </div></div>
 </section>
+
+<section aria-labelledby="cash-accounts-heading">
+    <h2 id="cash-accounts-heading" class="section-title mb-3">Cash accounts</h2>
+    <div class="asta-table-wrap"><div class="asta-table-scroll">
+        <table class="asta-table">
+            <thead>
+                <tr>
+                    <th class="asta-th" scope="col">Account</th>
+                    <th class="asta-th asta-th-right" scope="col">Opening</th>
+                    <th class="asta-th asta-th-right" scope="col">Inflow</th>
+                    <th class="asta-th asta-th-right" scope="col">Outflow</th>
+                    <th class="asta-th asta-th-right" scope="col">Transfers in</th>
+                    <th class="asta-th asta-th-right" scope="col">Transfers out</th>
+                    <th class="asta-th asta-th-right" scope="col">Closing</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range $report.Accounts}}
+                <tr class="asta-tr">
+                    <td class="asta-td text-ink"><span class="mr-2 font-mono text-mute">{{.Code}}</span><a class="erp-link" href="{{$.BasePath}}/reports/general-ledger?account={{.AccountID}}&from={{$from}}&to={{$to}}">{{.Name}}</a></td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .Opening}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .Inflow}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .Outflow}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .TransfersIn}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .TransfersOut}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .Closing}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td class="asta-td font-medium text-ink">Total</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.Totals.Opening}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.Totals.Inflow}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.Totals.Outflow}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.Totals.TransfersIn}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.Totals.TransfersOut}}</td>
+                    <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting $report.Totals.Closing}}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div></div>
+    <p class="mt-3 text-[13px] text-mute">Inflow and outflow include transfers between cash accounts. The statement above excludes them.</p>
+</section>
 {{end}}
 {{end}}
+
+{{define "cash-flow-section"}}
+{{$d := .}}{{with .Section}}{{$name := .Name}}
+<tbody>
+    <tr><th colspan="2" scope="colgroup" class="asta-td bg-paper-2 font-medium text-ink">Cash flows from {{.Name}} activities</th></tr>
+    {{range .Lines}}
+    <tr class="asta-tr">
+        <td class="asta-td asta-td-wrap text-ink"><a class="erp-link" href="{{$d.Base}}/journals?account={{.AccountID}}&cash=1&from={{$d.From}}&to={{$d.To}}">{{.Label}}</a></td>
+        <td class="asta-td asta-td-right font-mono tabular-nums">{{formatAccounting .Net}}</td>
+    </tr>
+    {{else}}
+    <tr><td colspan="2" class="asta-td text-center text-mute">No {{$name}} cash flows</td></tr>
+    {{end}}
+    <tr>
+        <td class="asta-td asta-td-right asta-td-wrap font-medium text-ink">Net cash from {{.Name}} activities</td>
+        <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatAccounting .Net}}</td>
+    </tr>
+</tbody>
+{{end}}{{end}}

@@ -213,21 +213,69 @@ func (h *Handler) BalanceSheet(w http.ResponseWriter, r *http.Request) {
 	v1.WriteJSON(w, http.StatusOK, map[string]any{"data": resp})
 }
 
+type cashFlowLineResp struct {
+	Label     string `json:"label"`
+	AccountID int    `json:"account_id"`
+	Inflow    string `json:"inflow"`
+	Outflow   string `json:"outflow"`
+	Net       string `json:"net"`
+}
+
+type cashFlowSectionResp struct {
+	Lines []cashFlowLineResp `json:"lines"`
+	Net   string             `json:"net"`
+}
+
+type cashAccountFlowResp struct {
+	AccountID    int    `json:"account_id"`
+	Code         string `json:"code"`
+	Name         string `json:"name"`
+	Opening      string `json:"opening"`
+	Inflow       string `json:"inflow"`
+	Outflow      string `json:"outflow"`
+	TransfersIn  string `json:"transfers_in"`
+	TransfersOut string `json:"transfers_out"`
+	Closing      string `json:"closing"`
+}
+
+type cashFlowWarningResp struct {
+	AccountID     int    `json:"account_id"`
+	Code          string `json:"code"`
+	Name          string `json:"name"`
+	Date          string `json:"date"`
+	LowestBalance string `json:"lowest_balance"`
+	Message       string `json:"message"`
+}
+
 type cashFlowRowResp struct {
 	AccountCode string `json:"account_code"`
 	AccountName string `json:"account_name"`
 	Amount      string `json:"amount"`
 }
 
+// Figures are null when no account is classified as Cash/Bank.
 type cashFlowResp struct {
-	Movements      []cashFlowRowResp `json:"movements"`
-	TotalMovement  *string           `json:"total_movement"`
-	NetCashChange  *string           `json:"net_cash_change"`
-	OpeningCash    *string           `json:"opening_cash"`
-	ClosingCash    *string           `json:"closing_cash"`
-	From           string            `json:"from"`
-	To             string            `json:"to"`
-	CashConfigured bool              `json:"cash_configured"`
+	Operating      *cashFlowSectionResp  `json:"operating"`
+	Investing      *cashFlowSectionResp  `json:"investing"`
+	Financing      *cashFlowSectionResp  `json:"financing"`
+	Accounts       []cashAccountFlowResp `json:"accounts"`
+	Warnings       []cashFlowWarningResp `json:"warnings"`
+	Movements      []cashFlowRowResp     `json:"movements"` // net per cash account, zero omitted
+	TotalMovement  *string               `json:"total_movement"`
+	NetCashChange  *string               `json:"net_cash_change"`
+	OpeningCash    *string               `json:"opening_cash"`
+	ClosingCash    *string               `json:"closing_cash"`
+	From           string                `json:"from"`
+	To             string                `json:"to"`
+	CashConfigured bool                  `json:"cash_configured"`
+}
+
+func cashFlowSection(s reporting.CashFlowSection) *cashFlowSectionResp {
+	resp := &cashFlowSectionResp{Lines: make([]cashFlowLineResp, 0, len(s.Lines)), Net: idr(s.Net)}
+	for _, l := range s.Lines {
+		resp.Lines = append(resp.Lines, cashFlowLineResp{Label: l.Label, AccountID: l.AccountID, Inflow: idr(l.Inflow), Outflow: idr(l.Outflow), Net: idr(l.Net)})
+	}
+	return resp
 }
 
 func (h *Handler) CashFlow(w http.ResponseWriter, r *http.Request) {
@@ -246,20 +294,35 @@ func (h *Handler) CashFlow(w http.ResponseWriter, r *http.Request) {
 	resp := cashFlowResp{
 		From:           from,
 		To:             to,
-		Movements:      make([]cashFlowRowResp, 0, len(report.Movements)),
+		Accounts:       make([]cashAccountFlowResp, 0, len(report.Accounts)),
+		Warnings:       make([]cashFlowWarningResp, 0, len(report.Warnings)),
+		Movements:      make([]cashFlowRowResp, 0, len(report.Accounts)),
 		CashConfigured: report.CashConfigured,
 	}
 	if report.CashConfigured {
-		resp.TotalMovement = reportIDRPtr(report.TotalMovement)
+		resp.Operating = cashFlowSection(report.Operating)
+		resp.Investing = cashFlowSection(report.Investing)
+		resp.Financing = cashFlowSection(report.Financing)
+		resp.TotalMovement = reportIDRPtr(report.Totals.Inflow - report.Totals.Outflow)
 		resp.NetCashChange = reportIDRPtr(report.NetCashChange)
 		resp.OpeningCash = reportIDRPtr(report.OpeningCash)
 		resp.ClosingCash = reportIDRPtr(report.ClosingCash)
 	}
-	for _, row := range report.Movements {
-		resp.Movements = append(resp.Movements, cashFlowRowResp{
-			AccountCode: row.AccountCode,
-			AccountName: row.AccountName,
-			Amount:      idr(row.Amount),
+	for _, a := range report.Accounts {
+		resp.Accounts = append(resp.Accounts, cashAccountFlowResp{
+			AccountID: a.AccountID, Code: a.Code, Name: a.Name,
+			Opening: idr(a.Opening), Inflow: idr(a.Inflow), Outflow: idr(a.Outflow),
+			TransfersIn: idr(a.TransfersIn), TransfersOut: idr(a.TransfersOut), Closing: idr(a.Closing),
+		})
+		if net := a.Inflow - a.Outflow; net != 0 {
+			resp.Movements = append(resp.Movements, cashFlowRowResp{AccountCode: a.Code, AccountName: a.Name, Amount: idr(net)})
+		}
+	}
+	for _, warning := range report.Warnings {
+		resp.Warnings = append(resp.Warnings, cashFlowWarningResp{
+			AccountID: warning.AccountID, Code: warning.Code, Name: warning.Name,
+			Date: warning.Date, LowestBalance: idr(warning.LowestBalance),
+			Message: fmt.Sprintf("%s balance went negative (lowest %d on %s); an entry may be missing or misdated", warning.Name, warning.LowestBalance, warning.Date),
 		})
 	}
 

@@ -36,6 +36,11 @@ func validate(d Draft) error {
 	if d.IsCash && (d.AccountType != model.AccountTypeAsset || d.NormalBalance != "debit") {
 		fields["is_cash"] = "cash accounts must be debit-normal assets"
 	}
+	switch d.CashFlowCategory {
+	case "", model.CashFlowOperating, model.CashFlowInvesting, model.CashFlowFinancing:
+	default:
+		fields["cash_flow_category"] = "must be one of: operating, investing, financing"
+	}
 	if len(fields) > 0 {
 		return &ValidationError{Fields: fields}
 	}
@@ -54,8 +59,8 @@ func (m *Module) Create(ctx context.Context, actor Actor, d Draft) (*model.Accou
 		return nil, fmt.Errorf("begin account create: %w", err)
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO accounts (code,name,account_type,normal_balance,is_active,is_cash,description) VALUES (?,?,?,?,?,?,?)`,
-		d.Code, d.Name, d.AccountType, d.NormalBalance, d.IsActive, d.IsCash, d.Description)
+	res, err := tx.ExecContext(ctx, `INSERT INTO accounts (code,name,account_type,normal_balance,is_active,is_cash,cash_flow_category,description) VALUES (?,?,?,?,?,?,NULLIF(?,''),?)`,
+		d.Code, d.Name, d.AccountType, d.NormalBalance, d.IsActive, d.IsCash, d.CashFlowCategory, d.Description)
 	if err != nil {
 		if isUnique(err) {
 			return nil, &ConflictError{Message: "account code already exists"}
@@ -117,8 +122,8 @@ func (m *Module) Update(ctx context.Context, actor Actor, id int, d Draft) (*mod
 			return nil, &ValidationError{Fields: fields}
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE accounts SET code=?,name=?,account_type=?,normal_balance=?,is_active=?,is_cash=?,description=?,updated_at=datetime('now') WHERE id=?`,
-		d.Code, d.Name, d.AccountType, d.NormalBalance, d.IsActive, d.IsCash, d.Description, id)
+	_, err = tx.ExecContext(ctx, `UPDATE accounts SET code=?,name=?,account_type=?,normal_balance=?,is_active=?,is_cash=?,cash_flow_category=NULLIF(?,''),description=?,updated_at=datetime('now') WHERE id=?`,
+		d.Code, d.Name, d.AccountType, d.NormalBalance, d.IsActive, d.IsCash, d.CashFlowCategory, d.Description, id)
 	if err != nil {
 		if isUnique(err) {
 			return nil, &ConflictError{Message: "account code already exists"}
@@ -132,7 +137,7 @@ func (m *Module) Update(ctx context.Context, actor Actor, id int, d Draft) (*mod
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit account update: %w", err)
 	}
-	if diff := audit.Diff(snapshot(old), snapshot(updated), []string{"code", "name", "account_type", "normal_balance", "description", "is_active", "is_cash"}); diff != nil {
+	if diff := audit.Diff(snapshot(old), snapshot(updated), []string{"code", "name", "account_type", "normal_balance", "description", "is_active", "is_cash", "cash_flow_category"}); diff != nil {
 		audit.Log(ctx, m.db, audit.Event{Action: "account.update", TargetType: "account", TargetID: int64(updated.ID), TargetLabel: old.Code, Metadata: diff, ActorID: int64(actor.UserID)})
 	}
 	return updated, nil
@@ -182,7 +187,7 @@ func (m *Module) Delete(ctx context.Context, actor Actor, id int) (*model.Accoun
 }
 
 func snapshot(a *model.Account) map[string]any {
-	return map[string]any{"code": a.Code, "name": a.Name, "account_type": a.AccountType, "normal_balance": a.NormalBalance, "description": a.Description, "is_active": a.IsActive, "is_cash": a.IsCash}
+	return map[string]any{"code": a.Code, "name": a.Name, "account_type": a.AccountType, "normal_balance": a.NormalBalance, "description": a.Description, "is_active": a.IsActive, "is_cash": a.IsCash, "cash_flow_category": a.CashFlowOverride()}
 }
 
 func (m *Module) audit(ctx context.Context, actor Actor, action string, a *model.Account, metadata map[string]any) {

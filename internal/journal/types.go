@@ -8,6 +8,7 @@ type Filter struct {
 	SourceType string
 	Search     string
 	AccountID  int
+	CashOnly   bool // posted entries touching a cash account
 	Limit      int
 	Offset     int
 }
