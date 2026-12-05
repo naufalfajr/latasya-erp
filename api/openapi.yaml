@@ -33,6 +33,12 @@ info:
     
     Common codes: `unauthorized`, `forbidden`, `not_found`, `validation_failed`, `conflict`, `rate_limited`, `invalid_token`.
 
+    ## Book lock
+
+    Posting, changing or deleting an entry dated on or before the book lock date returns 409 `conflict`.
+    Read the date with `GET /reports/book-lock`. It can only be moved by an admin on the web.
+    Changing the type or cash classification of an account that has locked entries returns 422.
+
 servers:
   - url: /api/v1
     description: Latasya ERP API v1
@@ -984,6 +990,13 @@ components:
           $ref: '#/components/schemas/BalanceSheetSection'
         retained_earnings:
           $ref: '#/components/schemas/IDR'
+          description: All profit to date (prior_years_earnings + current_year_earnings).
+        prior_years_earnings:
+          $ref: '#/components/schemas/IDR'
+          description: Profit from years before the as_of year.
+        current_year_earnings:
+          $ref: '#/components/schemas/IDR'
+          description: Profit from 1 January of the as_of year through as_of.
         total_liab_equity:
           $ref: '#/components/schemas/IDR'
         as_of:
@@ -1087,7 +1100,7 @@ components:
             $ref: '#/components/schemas/CashAccountFlow'
         warnings:
           type: array
-          description: Cash accounts whose running balance went negative within the period.
+          description: Cash accounts whose end-of-day balance went negative within the period.
           items:
             $ref: '#/components/schemas/CashFlowWarning'
         movements:
@@ -2066,6 +2079,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
     delete:
@@ -2081,6 +2096,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /expenses:
     get:
@@ -2225,6 +2242,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
     delete:
@@ -2240,6 +2259,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /journals:
     get:
@@ -3232,6 +3253,30 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/BalanceSheetReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /reports/book-lock:
+    get:
+      operationId: getBookLock
+      summary: Date through which the books are locked. Entries dated on or before it cannot be added, changed or deleted; only an admin can move it, on the web.
+      x-latasya-capability: reports.view
+      responses:
+        '200':
+          description: Book lock date, null when the books are open
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      locked_through:
+                        type: [string, 'null']
+                        format: date
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

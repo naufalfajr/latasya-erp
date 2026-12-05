@@ -13,6 +13,7 @@ Built with Go stdlib, HTMX, Tailwind CSS with [Astabyte UI](https://github.com/a
 - **Chart of Accounts** — 45 predefined accounts for Indonesian transport business (fuel, tolls, KIR, PKB/STNK, THR, etc.)
 - **Contacts** — manage customers and suppliers
 - **Financial Reports** — Trial Balance, Profit & Loss, Balance Sheet, Cash Flow, General Ledger
+- **Book lock and year-end** — admins lock finished months against changes; the balance sheet separates prior-year and current-year earnings
 - **User Management** — capability-based roles (admin, bookkeeper, viewer) with a `/roles` page to manage custom roles
 - **Dashboard** — cash balance, monthly revenue/expenses, outstanding invoices/bills
 - **Public homepage** — company profile at `/` (Bahasa Indonesia) with a WhatsApp travel-pass form, services, and fleet
@@ -104,6 +105,8 @@ All errors return:
 ```json
 {"error": "message", "code": "snake_case_code", "request_id": "...", "fields": {...}}
 ```
+
+Writing an entry dated in locked books returns 409 `conflict`. Read the lock date with `GET /api/v1/reports/book-lock`.
 
 ### Idempotency
 
@@ -249,7 +252,7 @@ Predefined for an Indonesian transport business:
 
 - **Trial Balance** — verify debits = credits for a period
 - **Profit & Loss** — revenue minus expenses = net income
-- **Balance Sheet** — Assets = Liabilities + Equity + Retained Earnings
+- **Balance Sheet** — Assets = Liabilities + Equity + Retained Earnings, split into prior years and current year (January–December). The split is computed, so there is no year-end closing journal
 - **Cash Flow** — direct-method statement (operating, investing, financing) plus opening, inflow, outflow and closing per cash account
 - **General Ledger** — per-account transaction list with running balance
 
@@ -260,6 +263,7 @@ Predefined for an Indonesian transport business:
 - **Template rendering**: `handler.render(w, r, "templates/foo/bar.html", "Title", data, ...extraTemplates)` loads base + partials + page. Cached in production, re-parsed every request when `DEV_MODE=true`. Each page is parsed separately to avoid `{{define "content"}}` collisions.
 - **Authorization**: Write endpoints are wrapped with `auth.CapabilityOnly(model.CapXxxManage, handler)` — the capability-to-role mapping lives in the `roles` table and is editable via `/roles`. Admin implicitly holds every capability.
 - **Journal entries are the core**: Income, expenses, invoices, and bills all create journal entries. No separate transaction tables — reports read from `journal_entries` and `journal_lines`.
+- **Book lock**: an admin sets a date in Settings > Book lock. Code that writes `journal_entries` must call `company.LockConflict` in its transaction, so web, API, MCP and Telegram are all blocked.
 - **SQLite single connection**: `SetMaxOpenConns(1)` prevents "database is locked". Claim document numbers through `internal/documentnumber` using the business operation's active transaction, so a rollback also releases the sequence claim.
 - **Tests**: Each test calls `testutil.SetupTestDB()` for an isolated in-memory DB. `handler_test.go` sets up a full `httptest.Server` with all routes wired, mirroring `cmd/server/main.go`.
 

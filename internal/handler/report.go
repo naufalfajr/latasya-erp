@@ -17,8 +17,8 @@ import (
 )
 
 func defaultDateRange() (string, string) {
-	now := time.Now()
-	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).Format("2006-01-02")
+	now := reporting.BusinessNow()
+	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
 	to := now.Format("2006-01-02")
 	return from, to
 }
@@ -69,7 +69,7 @@ func (h *Handler) ProfitLoss(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) BalanceSheet(w http.ResponseWriter, r *http.Request) {
 	asOf := r.URL.Query().Get("date")
 	if asOf == "" {
-		asOf = time.Now().Format("2006-01-02")
+		asOf = reporting.BusinessNow().Format("2006-01-02")
 	}
 
 	report, err := h.Reporting.BalanceSheet(r.Context(), asOf)

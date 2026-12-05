@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/pdf"
+	"github.com/naufal/latasya-erp/internal/reporting"
 )
 
 // portalInvoiceView is one invoice row on a parent's portal page, with the
@@ -87,7 +87,7 @@ func (h *Handler) PortalIndex(w http.ResponseWriter, r *http.Request) {
 		names[i] = c.Name
 	}
 
-	currentMonth := time.Now().Format("2006-01")
+	currentMonth := reporting.BusinessNow().Format("2006-01")
 
 	views := make([]portalInvoiceView, 0, len(invoices))
 	totalDue := 0

@@ -35,6 +35,9 @@
 
     <div class="asta-sidebar-group"><div class="asta-sidebar-group-label"><span>Settings</span><span aria-hidden="true"></span></div><ul>
         <li>{{template "sidebar-link" (dict "Href" (printf "%s/accounts" $bp) "Label" "Chart of accounts" "Current" (navActive $path "/accounts") "Icon" "list")}}</li>
+        {{if .User.HasCapability "reports.view"}}
+        <li>{{template "sidebar-link" (dict "Href" (printf "%s/settings/book-lock" $bp) "Label" "Book lock" "Current" (navActive $path "/settings/book-lock") "Icon" "lock")}}</li>
+        {{end}}
         {{if .User.IsAdmin}}
         <li>{{template "sidebar-link" (dict "Href" (printf "%s/settings/company" $bp) "Label" "Company profile" "Current" (navActive $path "/settings/company") "Icon" "building")}}</li>
         <li>{{template "sidebar-link" (dict "Href" (printf "%s/settings/school-calendar" $bp) "Label" "School calendar" "Current" (navActive $path "/settings/school-calendar") "Icon" "calendar")}}</li>

@@ -43,7 +43,7 @@ type CashAccountFlow struct {
 	Closing      int
 }
 
-// CashFlowWarning reports a cash account whose running balance went negative,
+// CashFlowWarning reports a cash account whose end-of-day balance went negative,
 // which usually means a missing or misdated entry.
 type CashFlowWarning struct {
 	AccountID     int
@@ -144,19 +144,22 @@ func (m *Module) CashFlow(ctx context.Context, dateFrom, dateTo string) (*CashFl
 	}
 	counterparts := map[int]*cashCounterpart{}
 
+	// Entries have no time of day, so only end-of-day balances are meaningful.
+	endDay := func(date string) {
+		for id, low := range lowest {
+			if running[id] < low.LowestBalance {
+				low.Date, low.LowestBalance = date, running[id]
+				lowest[id] = low
+			}
+		}
+	}
+
 	var journal []cashJournalLine
 	flush := func() {
 		postCashJournal(journal, cash, counterparts)
 		for _, l := range journal {
 			if l.isCash {
 				running[l.accountID] += l.debit - l.credit
-			}
-		}
-		// Compare only after the whole journal: line order inside it is arbitrary.
-		for _, l := range journal {
-			if low := lowest[l.accountID]; l.isCash && running[l.accountID] < low.LowestBalance {
-				low.Date, low.LowestBalance = l.date, running[l.accountID]
-				lowest[l.accountID] = low
 			}
 		}
 		journal = journal[:0]
@@ -172,14 +175,22 @@ func (m *Module) CashFlow(ctx context.Context, dateFrom, dateTo string) (*CashFl
 			counterparts[c.id] = &c
 		}
 		if len(journal) > 0 && journal[0].entryID != l.entryID {
+			date := journal[0].date
 			flush()
+			if date != l.date {
+				endDay(date)
+			}
 		}
 		journal = append(journal, l)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate cash flow: %w", err)
 	}
-	flush()
+	if len(journal) > 0 {
+		date := journal[0].date
+		flush()
+		endDay(date)
+	}
 
 	report.addSections(counterparts)
 	for _, a := range report.Accounts {

@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	v1 "github.com/naufal/latasya-erp/internal/api/v1"
 	"github.com/naufal/latasya-erp/internal/auth"
 	invoiceModule "github.com/naufal/latasya-erp/internal/invoice"
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/pdf"
+	"github.com/naufal/latasya-erp/internal/reporting"
 )
 
 type Handler struct {
@@ -340,7 +340,7 @@ func (h *Handler) GenerateRecurring(w http.ResponseWriter, r *http.Request) {
 	}
 	user := auth.UserFromContext(r.Context())
 
-	now := time.Now()
+	now := reporting.BusinessNow()
 	invoiceDate := now.Format("2006-01-02")
 	dueDate := now.AddDate(0, 0, 10).Format("2006-01-02")
 

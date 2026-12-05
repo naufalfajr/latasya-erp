@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/naufal/latasya-erp/internal/audit"
+	"github.com/naufal/latasya-erp/internal/company"
 	"github.com/naufal/latasya-erp/internal/documentnumber"
 	"github.com/naufal/latasya-erp/internal/model"
 )
@@ -233,6 +234,11 @@ func (m *Module) create(ctx context.Context, actor Actor, source, date, descript
 	if err != nil {
 		return nil, err
 	}
+	if conflict, err := company.LockConflict(ctx, tx, date); err != nil {
+		return nil, err
+	} else if conflict != "" {
+		return nil, &ConflictError{Message: conflict}
+	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO journal_entries
 		(entry_date, reference, description, source_type, is_posted, vehicle_id, created_by)
 		VALUES (?, ?, ?, ?, 1, NULLIF(?,0), ?)`, date, reference, description, source, vehicleID, actor.UserID)
@@ -273,6 +279,11 @@ func (m *Module) update(ctx context.Context, actor Actor, id int, source, date, 
 	existing, err := getWith(ctx, tx, id)
 	if err != nil {
 		return nil, err
+	}
+	if conflict, err := company.LockConflict(ctx, tx, existing.EntryDate, date); err != nil {
+		return nil, err
+	} else if conflict != "" {
+		return nil, &ConflictError{Message: conflict}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE journal_entries SET entry_date=?, description=?, vehicle_id=NULLIF(?,0), updated_at=datetime('now')
 		WHERE id=? AND COALESCE(NULLIF(source_type,''),'manual')=?`, date, description, vehicleID, id, source)
@@ -315,6 +326,11 @@ func (m *Module) delete(ctx context.Context, actor Actor, id int, source string)
 	existing, err := getWith(ctx, tx, id)
 	if err != nil {
 		return nil, err
+	}
+	if conflict, err := company.LockConflict(ctx, tx, existing.EntryDate); err != nil {
+		return nil, err
+	} else if conflict != "" {
+		return nil, &ConflictError{Message: conflict}
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM journal_entries WHERE id=? AND COALESCE(NULLIF(source_type,''),'manual')=?`, id, source)
 	if err != nil {

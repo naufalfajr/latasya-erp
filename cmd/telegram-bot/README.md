@@ -47,6 +47,7 @@ Adding or editing always ends on a **review screen** with one button per field a
 - **Stale buttons expire.** Every screen's buttons carry a nonce that rotates on navigation and after each save. A double tap or an old message says "This menu expired" instead of acting twice.
 - **No duplicate records.** Creates and payments send an `Idempotency-Key`. A retried Save after a network error replays instead of duplicating.
 - **Edit collision guard.** On Save, the bot re-reads the entry. If someone changed it on the web after the form was opened, the edit is aborted and the latest version is shown.
+- **Locked books.** If the date is in a locked month, the ERP refuses the save. The form stays open so the date can be changed.
 - **Protected session file.** Tokens are stored in `BOT_STATE_PATH` with mode 0600. In production the unit runs as a systemd dynamic user, so the file is readable only by root and the bot cannot read the ERP database.
 
 ## Configuration

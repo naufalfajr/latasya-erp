@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 
@@ -82,6 +83,40 @@ func (m *Module) Create(ctx context.Context, actor Actor, d Draft) (*model.Accou
 	return created, nil
 }
 
+// checkBookLock rejects changes that would move already locked amounts to
+// another report section. Renaming an account stays allowed.
+func checkBookLock(ctx context.Context, tx *sql.Tx, old *model.Account, d Draft) error {
+	const message = "cannot change: this account has entries in locked books"
+	fields := map[string]string{}
+	if d.AccountType != old.AccountType {
+		fields["account_type"] = message
+	}
+	if d.IsCash != old.IsCash {
+		fields["is_cash"] = message
+	}
+	oldCategory := ""
+	if old.CashFlowCategory != nil {
+		oldCategory = *old.CashFlowCategory
+	}
+	if d.CashFlowCategory != oldCategory {
+		fields["cash_flow_category"] = message
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	var locked bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM journal_lines jl
+		JOIN journal_entries je ON je.id=jl.entry_id
+		JOIN company_profile cp ON cp.id=1 AND je.entry_date<=cp.books_locked_through
+		WHERE jl.account_id=?)`, old.ID).Scan(&locked); err != nil {
+		return fmt.Errorf("check book lock: %w", err)
+	}
+	if locked {
+		return &ValidationError{Fields: fields}
+	}
+	return nil
+}
+
 func (m *Module) Update(ctx context.Context, actor Actor, id int, d Draft) (*model.Account, error) {
 	if err := requireManager(actor); err != nil {
 		return nil, err
@@ -121,6 +156,9 @@ func (m *Module) Update(ctx context.Context, actor Actor, id int, d Draft) (*mod
 		if len(fields) > 0 {
 			return nil, &ValidationError{Fields: fields}
 		}
+	}
+	if err := checkBookLock(ctx, tx, old, d); err != nil {
+		return nil, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE accounts SET code=?,name=?,account_type=?,normal_balance=?,is_active=?,is_cash=?,cash_flow_category=NULLIF(?,''),description=?,updated_at=datetime('now') WHERE id=?`,
 		d.Code, d.Name, d.AccountType, d.NormalBalance, d.IsActive, d.IsCash, d.CashFlowCategory, d.Description, id)
