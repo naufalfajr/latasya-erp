@@ -283,3 +283,31 @@ func TestBalanceSheet_ContraAssetReducesAssets(t *testing.T) {
 		t.Fatalf("assets %d, liabilities+equity %d, want 900 and 900", report.Assets.Total, report.TotalLiabEquity)
 	}
 }
+
+func TestBalanceSheet_SplitsEarningsAtYearEnd(t *testing.T) {
+	t.Parallel()
+	db := testutil.SetupTestDB(t)
+	var cashID, revenueID int
+	db.QueryRow("SELECT id FROM accounts WHERE code = '1-1001'").Scan(&cashID)
+	db.QueryRow("SELECT id FROM accounts WHERE code = '4-1001'").Scan(&revenueID)
+	for date, amount := range map[string]int{"2025-06-01": 1000, "2026-12-31": 200, "2027-01-01": 30} {
+		if _, err := testutil.CreateJournalEntry(db, &model.JournalEntry{
+			EntryDate: date, Description: "Income", SourceType: "income", IsPosted: true, CreatedBy: 1,
+		}, []model.JournalLine{{AccountID: cashID, Debit: amount}, {AccountID: revenueID, Credit: amount}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		asOf           string
+		prior, current int
+	}{{"2025-12-31", 0, 1000}, {"2026-12-31", 1000, 200}, {"2027-01-01", 1200, 30}} {
+		r, err := reporting.New(db).BalanceSheet(context.Background(), tc.asOf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.PriorYearsEarnings != tc.prior || r.CurrentYearEarnings != tc.current ||
+			r.RetainedEarnings != tc.prior+tc.current || r.Assets.Total != r.TotalLiabEquity {
+			t.Errorf("%s: prior %d current %d total %d, want %d and %d", tc.asOf, r.PriorYearsEarnings, r.CurrentYearEarnings, r.RetainedEarnings, tc.prior, tc.current)
+		}
+	}
+}

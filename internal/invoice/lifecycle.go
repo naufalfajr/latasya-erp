@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/naufal/latasya-erp/internal/audit"
+	"github.com/naufal/latasya-erp/internal/company"
 	"github.com/naufal/latasya-erp/internal/documentnumber"
 	"github.com/naufal/latasya-erp/internal/model"
 )
@@ -67,7 +68,7 @@ func (m *Module) send(ctx context.Context, actor Actor, id int, logAudit bool) (
 	journalID, err := insertJournal(ctx, tx, inv.InvoiceDate,
 		fmt.Sprintf("Invoice %s - %s", inv.InvoiceNumber, inv.ContactName), actor.UserID, journalLines)
 	if err != nil {
-		return nil, fmt.Errorf("create journal entry: %w", err)
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE invoices SET status=?, journal_id=?, updated_at=datetime('now') WHERE id=?", model.StatusSent, journalID, id); err != nil {
 		return nil, fmt.Errorf("mark invoice sent: %w", err)
@@ -169,7 +170,7 @@ func (m *Module) RecordPayment(ctx context.Context, actor Actor, id int, payment
 		{AccountID: arAccountID, Credit: payment.Amount, Memo: inv.InvoiceNumber},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create payment journal: %w", err)
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO payments
 		(payment_date, amount, payment_type, reference_id, payment_method, account_id, journal_id, created_by)
@@ -268,6 +269,11 @@ func insertJournal(ctx context.Context, tx *sql.Tx, date, description string, us
 	if debit == 0 {
 		return 0, errors.New("journal entry must have at least one debit and credit line")
 	}
+	if conflict, err := company.LockConflict(ctx, tx, date); err != nil {
+		return 0, err
+	} else if conflict != "" {
+		return 0, &ConflictError{Message: conflict}
+	}
 	reference, err := documentnumber.Next(ctx, tx, documentnumber.JournalEntry)
 	if err != nil {
 		return 0, err
@@ -276,7 +282,7 @@ func insertJournal(ctx context.Context, tx *sql.Tx, date, description string, us
 		(entry_date, reference, description, source_type, source_id, is_posted, created_by)
 		VALUES (?, ?, ?, 'invoice', NULL, 1, ?)`, date, reference, description, userID)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("insert invoice journal: %w", err)
 	}
 	id64, err := result.LastInsertId()
 	if err != nil {
@@ -286,7 +292,7 @@ func insertJournal(ctx context.Context, tx *sql.Tx, date, description string, us
 	for _, line := range lines {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO journal_lines (entry_id, account_id, debit, credit, memo) VALUES (?, ?, ?, ?, ?)",
 			id, line.AccountID, line.Debit, line.Credit, line.Memo); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("insert invoice journal line: %w", err)
 		}
 	}
 	return id, nil

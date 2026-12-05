@@ -10,7 +10,7 @@ This file is the entry point for the architecture. Detailed behavior lives besid
 | Credit note | Customer credits, linked-invoice settlement, and reversing accounting | [`internal/creditnote/README.md`](internal/creditnote/README.md) |
 | Account | Chart of accounts, cash classification, and deletion protection | [`internal/account/README.md`](internal/account/README.md) |
 | Contact | Customers, suppliers, pricing attributes, and portal family identity | [`internal/contact/README.md`](internal/contact/README.md) |
-| Company | Seller profile and validated invoice defaults | [`internal/company/README.md`](internal/company/README.md) |
+| Company | Seller profile, validated invoice defaults, and the book lock date | [`internal/company/README.md`](internal/company/README.md) |
 | Access | Users, roles, password storage, and authorization invariants | [`internal/access/README.md`](internal/access/README.md) |
 | API tokens | Scoped bearer credential issuance, lookup, and revocation | [`internal/apitoken/README.md`](internal/apitoken/README.md) |
 | Remote MCP | Streamable-HTTP JSON-RPC at /mcp; protocol shell replaying into the JSON API | [`internal/mcpserver/README.md`](internal/mcpserver/README.md) |

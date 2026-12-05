@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/naufal/latasya-erp/internal/auth"
 	invoiceModule "github.com/naufal/latasya-erp/internal/invoice"
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/pdf"
+	"github.com/naufal/latasya-erp/internal/reporting"
 )
 
 type invoiceFormData struct {
@@ -107,7 +107,7 @@ func (h *Handler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GenerateRecurringInvoices(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 
-	now := time.Now()
+	now := reporting.BusinessNow()
 	invoiceDate := now.Format("2006-01-02")
 	dueDate := now.AddDate(0, 0, 10).Format("2006-01-02")
 
@@ -185,7 +185,7 @@ func (h *Handler) BulkSendInvoices(w http.ResponseWriter, r *http.Request) {
 		msg += fmt.Sprintf(" Skipped %d (not draft).", len(res.Skipped))
 	}
 	if len(res.Failed) > 0 {
-		msg += fmt.Sprintf(" Failed %d.", len(res.Failed))
+		msg += fmt.Sprintf(" Failed %d (%s: %s).", len(res.Failed), res.Failed[0].InvoiceNumber, res.Failed[0].Error)
 	}
 	h.setFlash(w, msg)
 	http.Redirect(w, r, h.BasePath+"/invoices", http.StatusSeeOther)

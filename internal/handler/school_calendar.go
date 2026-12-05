@@ -15,6 +15,7 @@ import (
 	"github.com/naufal/latasya-erp/internal/auth"
 	"github.com/naufal/latasya-erp/internal/googlecalendar"
 	"github.com/naufal/latasya-erp/internal/model"
+	"github.com/naufal/latasya-erp/internal/reporting"
 	"github.com/naufal/latasya-erp/internal/schoolcalendar"
 )
 
@@ -306,7 +307,7 @@ func schoolCalendarMonth(r *http.Request) string {
 	if _, err := time.Parse("2006-01", month); err == nil {
 		return month
 	}
-	return time.Now().Format("2006-01")
+	return reporting.BusinessNow().Format("2006-01")
 }
 
 func monthFromDateOrRequest(date string, r *http.Request) string {
@@ -318,7 +319,7 @@ func monthFromDateOrRequest(date string, r *http.Request) string {
 
 func (h *Handler) redirectSchoolCalendar(w http.ResponseWriter, r *http.Request, month string) {
 	if _, err := time.Parse("2006-01", month); err != nil {
-		month = time.Now().Format("2006-01")
+		month = reporting.BusinessNow().Format("2006-01")
 	}
 	http.Redirect(w, r, h.BasePath+"/settings/school-calendar?month="+month, http.StatusSeeOther)
 }

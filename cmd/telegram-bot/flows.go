@@ -891,7 +891,8 @@ func (b *bot) save(t turn, s *session, c *chat) string {
 	return ""
 }
 
-// saveFailed keeps the form open when retrying is safe — validation errors, or
+// saveFailed keeps the form open when retrying is safe — validation errors,
+// rejected dates (book lock), or
 // network errors where the idempotency key makes a retried POST replay rather
 // than duplicate — and closes it otherwise.
 func (b *bot) saveFailed(t turn, c *chat, err error) {
@@ -906,7 +907,7 @@ func (b *bot) saveFailed(t turn, c *chat, err error) {
 	case ae.Code == "idempotency_conflict":
 		c.reset()
 		b.show(t, "This may already be saved. Check the recent list before trying again.", menuKB(c))
-	case ae.Status == http.StatusUnprocessableEntity:
+	case ae.Status == http.StatusUnprocessableEntity, ae.Code == "conflict":
 		b.review(t, c, errText(err))
 	default:
 		c.reset()

@@ -8,12 +8,14 @@ import (
 	"time"
 
 	v1 "github.com/naufal/latasya-erp/internal/api/v1"
+	"github.com/naufal/latasya-erp/internal/company"
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/reporting"
 )
 
 type Handler struct {
 	Reporting *reporting.Module
+	Company   *company.Module
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -22,6 +24,26 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/reports/balance-sheet", h.BalanceSheet)
 	mux.HandleFunc("GET /api/v1/reports/cash-flow", h.CashFlow)
 	mux.HandleFunc("GET /api/v1/reports/general-ledger", h.GeneralLedger)
+	mux.HandleFunc("GET /api/v1/reports/book-lock", h.BookLock)
+}
+
+// BookLock is read-only on purpose: a client blocked by the lock must not be
+// able to move it. Only an admin can, on the web.
+func (h *Handler) BookLock(w http.ResponseWriter, r *http.Request) {
+	if !v1.HasEffectiveCapability(r.Context(), model.CapReportsView) {
+		v1.WriteError(w, r, http.StatusForbidden, v1.CodeForbidden, "reports.view capability required", nil)
+		return
+	}
+	date, err := h.Company.LockedThrough(r.Context())
+	if err != nil {
+		v1.WriteError(w, r, http.StatusInternalServerError, v1.CodeInternal, "failed to read book lock", nil)
+		return
+	}
+	var lockedThrough *string
+	if date != "" {
+		lockedThrough = &date
+	}
+	v1.WriteJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"locked_through": lockedThrough}})
 }
 
 func idr(n int) string {
@@ -29,8 +51,8 @@ func idr(n int) string {
 }
 
 func defaultDateRange() (string, string) {
-	now := time.Now()
-	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local).Format("2006-01-02")
+	now := reporting.BusinessNow()
+	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
 	to := now.Format("2006-01-02")
 	return from, to
 }
@@ -166,12 +188,14 @@ type balanceSheetSectionResp struct {
 }
 
 type balanceSheetResp struct {
-	Assets           balanceSheetSectionResp `json:"assets"`
-	Liabilities      balanceSheetSectionResp `json:"liabilities"`
-	Equity           balanceSheetSectionResp `json:"equity"`
-	RetainedEarnings string                  `json:"retained_earnings"`
-	TotalLiabEquity  string                  `json:"total_liab_equity"`
-	AsOf             string                  `json:"as_of"`
+	Assets              balanceSheetSectionResp `json:"assets"`
+	Liabilities         balanceSheetSectionResp `json:"liabilities"`
+	Equity              balanceSheetSectionResp `json:"equity"`
+	RetainedEarnings    string                  `json:"retained_earnings"`
+	PriorYearsEarnings  string                  `json:"prior_years_earnings"`
+	CurrentYearEarnings string                  `json:"current_year_earnings"`
+	TotalLiabEquity     string                  `json:"total_liab_equity"`
+	AsOf                string                  `json:"as_of"`
 }
 
 func toSectionResp(s reporting.BalanceSheetSection) balanceSheetSectionResp {
@@ -193,7 +217,7 @@ func (h *Handler) BalanceSheet(w http.ResponseWriter, r *http.Request) {
 	}
 	asOf := r.URL.Query().Get("date")
 	if asOf == "" {
-		asOf = time.Now().Format("2006-01-02")
+		asOf = reporting.BusinessNow().Format("2006-01-02")
 	}
 
 	report, err := h.Reporting.BalanceSheet(r.Context(), asOf)
@@ -203,12 +227,14 @@ func (h *Handler) BalanceSheet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := balanceSheetResp{
-		Assets:           toSectionResp(report.Assets),
-		Liabilities:      toSectionResp(report.Liabilities),
-		Equity:           toSectionResp(report.Equity),
-		RetainedEarnings: idr(report.RetainedEarnings),
-		TotalLiabEquity:  idr(report.TotalLiabEquity),
-		AsOf:             asOf,
+		Assets:              toSectionResp(report.Assets),
+		Liabilities:         toSectionResp(report.Liabilities),
+		Equity:              toSectionResp(report.Equity),
+		RetainedEarnings:    idr(report.RetainedEarnings),
+		PriorYearsEarnings:  idr(report.PriorYearsEarnings),
+		CurrentYearEarnings: idr(report.CurrentYearEarnings),
+		TotalLiabEquity:     idr(report.TotalLiabEquity),
+		AsOf:                asOf,
 	}
 	v1.WriteJSON(w, http.StatusOK, map[string]any{"data": resp})
 }

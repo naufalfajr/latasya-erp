@@ -1,0 +1,33 @@
+{{template "base" .}}
+{{define "content"}}
+{{$data := .Data}}
+<div class="max-w-2xl">
+    <div class="page-head">
+        <div>
+            <h1 class="page-title">Book lock</h1>
+            <p class="page-sub">Entries dated on or before the lock date cannot be added, changed or deleted by anyone, including admins.</p>
+        </div>
+    </div>
+
+    <div class="asta-card">
+        <p class="text-ink">{{if $data.Current}}Books are locked through <strong class="font-mono tabular-nums">{{$data.Current}}</strong>.{{else}}Books are open. Nothing is locked.{{end}}</p>
+
+        {{if .User.IsAdmin}}
+        <form method="POST" action="{{$.BasePath}}/settings/book-lock" class="mt-4">
+            {{template "csrf" $}}
+            <div class="asta-field">
+                <div class="asta-field-head"><label class="asta-label" for="locked_through">Lock through</label></div>
+                <label class="asta-input"><input id="locked_through" name="locked_through" type="date" value="{{$data.Input}}" class="asta-input-control tabular-nums" aria-describedby="locked_through_hint"{{if $data.Error}} aria-invalid="true"{{end}}></label>
+                {{if $data.Error}}<p class="asta-error" role="alert">{{$data.Error}}</p>{{end}}
+                <p class="asta-hint" id="locked_through_hint">Usually the last day of a month, once bank balances match the statements. To correct a locked entry, move the date back, fix it, then lock again. Clear the date to remove the lock. Every change is kept in the audit log.</p>
+            </div>
+            <div class="asta-card-footer">
+                <button type="submit" class="asta-btn asta-btn-accent"><span class="asta-btn-label">Save</span></button>
+            </div>
+        </form>
+        {{else}}
+        <p class="asta-hint mt-2">Only an admin can move the lock date.</p>
+        {{end}}
+    </div>
+</div>
+{{end}}

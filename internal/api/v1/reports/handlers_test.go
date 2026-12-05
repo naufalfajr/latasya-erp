@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/naufal/latasya-erp/internal/api/v1"
 	"github.com/naufal/latasya-erp/internal/api/v1/reports"
+	"github.com/naufal/latasya-erp/internal/company"
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/reporting"
 	"github.com/naufal/latasya-erp/internal/testutil"
@@ -20,7 +21,7 @@ import (
 
 func newTestServer(t *testing.T, db *sql.DB) *httptest.Server {
 	t.Helper()
-	h := &reports.Handler{Reporting: reporting.New(db)}
+	h := &reports.Handler{Reporting: reporting.New(db), Company: company.New(db)}
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	ts := httptest.NewServer(v1.BearerOrCookie(db)(mux))
@@ -274,6 +275,7 @@ func TestCapabilityEnforcement(t *testing.T) {
 		"/api/v1/reports/trial-balance",
 		"/api/v1/reports/profit-loss",
 		"/api/v1/reports/balance-sheet",
+		"/api/v1/reports/book-lock",
 		"/api/v1/reports/cash-flow",
 		"/api/v1/reports/general-ledger",
 	}
@@ -353,5 +355,27 @@ func TestCashFlowContract(t *testing.T) {
 	}
 	if warnings := env.Data["warnings"].([]any); len(warnings) != 1 || warnings[0].(map[string]any)["lowest_balance"] != "-200" {
 		t.Errorf("warnings = %v", warnings)
+	}
+}
+
+func TestBookLock(t *testing.T) {
+	db := testutil.SetupTestDB(t)
+	ts := newTestServer(t, db)
+	tok := adminToken(t, db)
+	for _, want := range []string{"", "2026-03-31"} {
+		if err := company.New(db).LockBooks(t.Context(), company.Actor{UserID: 1, CanManage: true}, want); err != nil {
+			t.Fatal(err)
+		}
+		resp := doReq(t, ts, http.MethodGet, "/api/v1/reports/book-lock", tok)
+		var env struct {
+			Data struct {
+				LockedThrough *string `json:"locked_through"`
+			} `json:"data"`
+		}
+		err := json.NewDecoder(resp.Body).Decode(&env)
+		resp.Body.Close()
+		if err != nil || (want == "") != (env.Data.LockedThrough == nil) || (want != "" && *env.Data.LockedThrough != want) {
+			t.Fatalf("want %q, got %v (%v)", want, env.Data.LockedThrough, err)
+		}
 	}
 }

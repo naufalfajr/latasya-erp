@@ -145,11 +145,31 @@ func TestCashFlow_November2026(t *testing.T) {
 	if r.NetCashChange != 0 || r.OpeningCash != 0 || r.ClosingCash != 0 || len(r.Accounts) != 3 || r.Totals.TransfersIn != 1400000 {
 		t.Errorf("unexpected totals: %+v", r)
 	}
-	if len(r.Warnings) != 1 || r.Warnings[0].Code != "1-1003" || r.Warnings[0].LowestBalance != -1000000 || r.Warnings[0].Date != "2026-11-30" {
+	if len(r.Warnings) != 0 { // salaries and the advance covering them share a date
 		t.Errorf("unexpected warnings: %+v", r.Warnings)
 	}
 	assertReconciles(t, db, r, "2026-11-30")
 	assertReconciles(t, db, cashFlow(t, db, "2026-11-01", "2026-12-02"), "2026-12-02")
+}
+
+func TestCashFlow_WarnsOnNegativeEndOfDayOnly(t *testing.T) {
+	t.Parallel()
+	db := cashFlowDB(t)
+	// Negative between two entries of one day, fine by the end of it.
+	post(t, db, "2026-11-01", true, leg{"5-1001", 800}, leg{"1-1002", -800})
+	post(t, db, "2026-11-01", true, leg{"1-1002", 800}, leg{"2-1300", -800})
+	// Negative overnight, twice, and again on the last day.
+	post(t, db, "2026-11-05", true, leg{"5-1001", 300}, leg{"1-1002", -300})
+	post(t, db, "2026-11-06", true, leg{"5-1001", 200}, leg{"1-1002", -200})
+	post(t, db, "2026-11-07", true, leg{"1-1002", 900}, leg{"1-1100", -900})
+	post(t, db, "2026-11-20", true, leg{"5-1001", 50}, leg{"1-1001", -50})
+	got := map[string]int{}
+	for _, w := range cashFlow(t, db, "2026-11-01", "2026-11-30").Warnings {
+		got[w.Code+" "+w.Date] = w.LowestBalance
+	}
+	if want := map[string]int{"1-1002 2026-11-06": -500, "1-1001 2026-11-20": -50}; !maps.Equal(got, want) {
+		t.Errorf("warnings: got %v, want %v", got, want)
+	}
 }
 
 func seedNovember(t *testing.T, db *sql.DB) {

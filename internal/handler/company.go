@@ -82,4 +82,6 @@ func (h *Handler) UpdateCompanyProfile(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RegisterCompanyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /settings/company", auth.AdminOnly(h.CompanyProfilePage))
 	mux.HandleFunc("POST /settings/company", auth.AdminOnly(h.UpdateCompanyProfile))
+	mux.HandleFunc("GET /settings/book-lock", auth.CapabilityOnly(model.CapReportsView, h.BookLockPage))
+	mux.HandleFunc("POST /settings/book-lock", auth.AdminOnly(h.UpdateBookLock))
 }

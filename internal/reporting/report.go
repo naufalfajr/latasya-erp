@@ -176,11 +176,14 @@ type BalanceSheetRow struct {
 
 // BalanceSheetReport holds the full balance sheet.
 type BalanceSheetReport struct {
-	Assets           BalanceSheetSection `json:"assets"`
-	Liabilities      BalanceSheetSection `json:"liabilities"`
-	Equity           BalanceSheetSection `json:"equity"`
-	RetainedEarnings int                 `json:"retained_earnings"`
-	TotalLiabEquity  int                 `json:"total_liab_equity"`
+	Assets      BalanceSheetSection `json:"assets"`
+	Liabilities BalanceSheetSection `json:"liabilities"`
+	Equity      BalanceSheetSection `json:"equity"`
+	// RetainedEarnings is all profit to date: PriorYearsEarnings + CurrentYearEarnings.
+	RetainedEarnings    int `json:"retained_earnings"`
+	PriorYearsEarnings  int `json:"prior_years_earnings"`
+	CurrentYearEarnings int `json:"current_year_earnings"`
+	TotalLiabEquity     int `json:"total_liab_equity"`
 }
 
 // BalanceSheet returns the balance sheet as of a specific date.
@@ -237,12 +240,19 @@ func (m *Module) BalanceSheet(ctx context.Context, asOfDate string) (*BalanceShe
 		return nil, fmt.Errorf("iterate balance sheet: %w", err)
 	}
 
-	// Calculate retained earnings (net income from revenue - expense accounts)
+	// Profit to date, split at 1 January. Computed on every read, so the books
+	// need no year-end closing journal.
 	pl, err := m.ProfitLoss(ctx, "", asOfDate)
 	if err != nil {
 		return nil, fmt.Errorf("retained earnings: %w", err)
 	}
+	currentYear, err := m.ProfitLoss(ctx, asOfDate[:min(4, len(asOfDate))]+"-01-01", asOfDate)
+	if err != nil {
+		return nil, fmt.Errorf("current year earnings: %w", err)
+	}
 	report.RetainedEarnings = pl.NetIncome
+	report.CurrentYearEarnings = currentYear.NetIncome
+	report.PriorYearsEarnings = pl.NetIncome - currentYear.NetIncome
 	report.TotalLiabEquity = report.Liabilities.Total + report.Equity.Total + report.RetainedEarnings
 
 	return report, nil

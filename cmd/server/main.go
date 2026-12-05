@@ -189,7 +189,7 @@ func main() {
 	creditNotes := &v1creditnotes.Handler{CreditNotes: creditNoteModule}
 	creditNotes.RegisterRoutes(apiMux, idem)
 
-	reportsAPI := &v1reports.Handler{Reporting: reportingModule}
+	reportsAPI := &v1reports.Handler{Reporting: reportingModule, Company: companyProfileModule}
 	reportsAPI.RegisterRoutes(apiMux)
 
 	usersAPI := &v1users.Handler{Access: accessModule}

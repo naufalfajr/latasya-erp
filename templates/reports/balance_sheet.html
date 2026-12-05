@@ -69,13 +69,16 @@
                 <td class="asta-td asta-td-right font-mono tabular-nums">{{formatIDR .Balance}}</td>
             </tr>
             {{end}}
-            {{if ne $report.RetainedEarnings 0}}
             <tr class="asta-tr">
                 <td class="asta-td"></td>
-                <td class="asta-td italic">Retained earnings (net income)</td>
-                <td class="asta-td asta-td-right font-mono tabular-nums">{{formatIDR $report.RetainedEarnings}}</td>
+                <td class="asta-td italic">Retained earnings (prior years)</td>
+                <td class="asta-td asta-td-right font-mono tabular-nums">{{formatIDR $report.PriorYearsEarnings}}</td>
             </tr>
-            {{end}}
+            <tr class="asta-tr">
+                <td class="asta-td"></td>
+                <td class="asta-td italic">Current year earnings</td>
+                <td class="asta-td asta-td-right font-mono tabular-nums">{{formatIDR $report.CurrentYearEarnings}}</td>
+            </tr>
             <tr>
                 <td colspan="2" class="asta-td asta-td-right font-medium text-ink">Total equity</td>
                 <td class="asta-td asta-td-right font-mono tabular-nums font-medium text-ink">{{formatIDR (add $report.Equity.Total $report.RetainedEarnings)}}</td>

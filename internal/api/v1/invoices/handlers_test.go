@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -885,4 +886,52 @@ func TestInvoicePDF(t *testing.T) {
 			t.Fatalf("status: got %d, want 404", resp.StatusCode)
 		}
 	})
+}
+
+func TestUpdateDraftInvoice(t *testing.T) {
+	ts, db := setupServer(t)
+	token := adminToken(t, db)
+	body := defaultInvoiceBody(seedContact(t, db), accountID(t, db, "4-1001"))
+	id, _ := createInvoice(t, ts, token, body)
+	put := func(body any) (int, map[string]any) {
+		t.Helper()
+		resp := doRequest(t, ts, http.MethodPut, fmt.Sprintf("/api/v1/invoices/%d", id), token, body, nil)
+		defer resp.Body.Close()
+		var out map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, out
+	}
+	body["notes"] = "changed"
+	body["tax_amount"] = "500"
+	if code, out := put(body); code != http.StatusOK || out["data"].(map[string]any)["notes"] != "changed" {
+		t.Fatalf("update: %d %v", code, out)
+	}
+	var tax, total, subtotal int
+	if err := db.QueryRow("SELECT tax_amount,total,subtotal FROM invoices WHERE id=?", id).Scan(&tax, &total, &subtotal); err != nil || tax != 500 || total != subtotal+500 {
+		t.Errorf("tax %d total %d subtotal %d, err %v", tax, total, subtotal, err)
+	}
+	body["tax_amount"] = "-5"
+	if code, out := put(body); code != http.StatusUnprocessableEntity || out["fields"].(map[string]any)["tax_amount"] == nil {
+		t.Errorf("negative tax: %d %v", code, out)
+	}
+}
+
+func TestPostingIntoLockedBooksIsConflict(t *testing.T) {
+	ts, db := setupServer(t)
+	token := adminToken(t, db)
+	id, _ := createInvoice(t, ts, token, defaultInvoiceBody(seedContact(t, db), accountID(t, db, "4-1001")))
+	if _, err := db.Exec("UPDATE company_profile SET books_locked_through='2999-12-31'"); err != nil {
+		t.Fatal(err)
+	}
+	resp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", id), token, nil, nil)
+	defer resp.Body.Close()
+	var out struct{ Error, Code string }
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusConflict || out.Code != "conflict" || !strings.HasPrefix(out.Error, "books are locked through") {
+		t.Errorf("got %d %+v", resp.StatusCode, out)
+	}
 }

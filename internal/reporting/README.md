@@ -13,6 +13,13 @@ module shared by both transports.
   account ID for general-ledger projections.
 - The module is read-only and uses the concrete SQLite schema directly.
 
+## Year-end
+
+The fiscal year is January to December. The balance sheet splits profit to date
+into `prior_years_earnings` and `current_year_earnings` on every read, so there
+is no closing journal. `retained_earnings` stays their total. Locking the books
+through 31 December finishes a year.
+
 ## Cash flow classification
 
 The cash flow statement uses the direct method (IAS 7 / PSAK 207). Posted

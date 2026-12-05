@@ -38,7 +38,7 @@ func TestCashFlowReport_November2026(t *testing.T) {
 	post("2026-11-01", "invoice issued", "1-1100", "4-1001", 8650000)
 	post("2026-11-02", "customer payment", "1-1002", "1-1100", 8650000)
 	post("2026-11-03", "pemindahbukuan", "1-1003", "1-1002", 8650000)
-	post("2026-11-30", "driver salary", "5-3001", "1-1003", 9650000)
+	post("2026-11-29", "driver salary", "5-3001", "1-1003", 9650000)
 	post("2026-11-30", "talangan", "1-1003", "2-1300", 1000000)
 
 	get := func(path string) (*http.Response, string) {

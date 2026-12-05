@@ -12,6 +12,8 @@ module because they are constrained, user-facing shapes of a journal entry.
 - Manual operations cannot change entries created by another source.
 - Income and expense operations enforce their account direction and source.
 - Every write validates balanced, positive journal lines in one transaction.
+- Entries dated in locked books cannot be created, changed, or deleted; see the
+  [company module](../company/README.md#book-lock).
 - Audit recording is best-effort and occurs after the transaction commits.
 
 ## Persistence

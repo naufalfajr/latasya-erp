@@ -623,6 +623,22 @@ func TestSaveFailures(t *testing.T) {
 		}
 	})
 
+	t.Run("locked books keep the form open", func(t *testing.T) {
+		h := newHarness(t)
+		h.connect(allScopes...)
+		h.startIncome("100000")
+		h.db.Exec(`UPDATE company_profile SET books_locked_through='2999-12-31'`)
+		h.tap("Save")
+		h.expect("ERP says: books are locked through 2999-12-31")
+		h.expect("check and save")
+		if count(h) != 0 {
+			t.Fatal("entry saved into locked books")
+		}
+		h.db.Exec(`UPDATE company_profile SET books_locked_through=NULL`)
+		h.tap("Save")
+		h.expect("Saved.")
+	})
+
 	t.Run("lost response then retry saves once", func(t *testing.T) {
 		h := newHarness(t)
 		h.connect(allScopes...)

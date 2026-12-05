@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/naufal/latasya-erp/internal/audit"
+	"github.com/naufal/latasya-erp/internal/company"
 	"github.com/naufal/latasya-erp/internal/documentnumber"
 	"github.com/naufal/latasya-erp/internal/model"
 )
@@ -352,6 +353,11 @@ func insertJournal(ctx context.Context, tx *sql.Tx, ref, date, description, sour
 	}
 	if debit == 0 || debit != credit {
 		return 0, errors.New("journal entry must be balanced and non-zero")
+	}
+	if conflict, err := company.LockConflict(ctx, tx, date); err != nil {
+		return 0, err
+	} else if conflict != "" {
+		return 0, &ConflictError{Message: conflict}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO journal_entries (entry_date,reference,description,source_type,source_id,is_posted,created_by) VALUES (?,?,?,?,?,1,?)`, date, ref, description, source, sourceID, userID)
 	if err != nil {
