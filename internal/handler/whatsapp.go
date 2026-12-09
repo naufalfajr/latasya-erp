@@ -7,10 +7,11 @@ import (
 	"github.com/naufal/latasya-erp/internal/model"
 )
 
-// buildWALink builds a wa.me deep link that opens a chat with the given
+// buildWALink builds a WhatsApp deep link that opens a chat with the given
 // (loosely formatted) Indonesian phone number and a pre-filled message.
+// Not wa.me: its redirect mangles 4-byte emoji (🙏 arrives as �).
 func buildWALink(phone, message string) string {
-	return "https://wa.me/" + model.NormalizePhoneID(phone) + "?text=" + url.QueryEscape(message)
+	return "https://api.whatsapp.com/send?phone=" + model.NormalizePhoneID(phone) + "&text=" + url.QueryEscape(message)
 }
 
 // publicOrigin returns the scheme+host this request arrived on, for
