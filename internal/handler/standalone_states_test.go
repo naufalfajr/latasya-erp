@@ -69,7 +69,7 @@ func TestPortalIndex_StatusesAndPayment(t *testing.T) {
 		"Cara pembayaran",
 		`data-copy="2061281826"`,
 		"Konfirmasi sudah bayar",
-		"wa.me/",
+		"api.whatsapp.com/send",
 		`data-copy="Status Family Mei 2026"`,
 	} {
 		if !strings.Contains(body, want) {

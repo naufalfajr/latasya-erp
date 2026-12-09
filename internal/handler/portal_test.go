@@ -134,7 +134,7 @@ func TestPortalIndex_ConfirmPaymentButton_HiddenWithoutCompanyPhone(t *testing.T
 	body, _ := io.ReadAll(resp.Body)
 	text := string(body)
 
-	if strings.Contains(text, "wa.me/?text") {
+	if strings.Contains(text, "api.whatsapp.com") {
 		t.Error("confirm-payment link should not be built with a blank company phone")
 	}
 	if strings.Contains(text, "Konfirmasi sudah bayar") {
@@ -271,8 +271,8 @@ func TestInvoiceWhatsApp_Draft_RedirectsBackWithoutSending(t *testing.T) {
 	defer resp.Body.Close()
 
 	loc := resp.Header.Get("Location")
-	if strings.Contains(loc, "wa.me") {
-		t.Errorf("draft invoice should not redirect to wa.me, got %q", loc)
+	if strings.Contains(loc, "whatsapp.com") {
+		t.Errorf("draft invoice should not redirect to WhatsApp, got %q", loc)
 	}
 }
 
@@ -294,8 +294,8 @@ func TestInvoiceWhatsApp_NoPhone_RedirectsBackWithoutSending(t *testing.T) {
 	defer resp.Body.Close()
 
 	loc := resp.Header.Get("Location")
-	if strings.Contains(loc, "wa.me") {
-		t.Errorf("phoneless contact should not redirect to wa.me, got %q", loc)
+	if strings.Contains(loc, "whatsapp.com") {
+		t.Errorf("phoneless contact should not redirect to WhatsApp, got %q", loc)
 	}
 }
 
@@ -320,8 +320,8 @@ func TestInvoiceWhatsApp_Sent_RedirectsToWALink(t *testing.T) {
 		t.Fatalf("expected 302, got %d", resp.StatusCode)
 	}
 	loc := resp.Header.Get("Location")
-	if !strings.HasPrefix(loc, "https://wa.me/6281234567890") {
-		t.Errorf("expected wa.me redirect for normalized phone, got %q", loc)
+	if !strings.HasPrefix(loc, "https://api.whatsapp.com/send?phone=6281234567890") {
+		t.Errorf("expected WhatsApp redirect for normalized phone, got %q", loc)
 	}
 
 	var code sql.NullString
@@ -334,7 +334,7 @@ func TestInvoiceWhatsApp_Sent_RedirectsToWALink(t *testing.T) {
 		t.Fatalf("decode WhatsApp redirect: %v", err)
 	}
 	if !strings.Contains(decoded, "/p/"+code.String) {
-		t.Errorf("expected the wa.me message to include the short portal link, got %q", decoded)
+		t.Errorf("expected the WhatsApp message to include the short portal link, got %q", decoded)
 	}
 	if !strings.Contains(decoded, "Assalamualaikum Wr. Wb., kami dari Antar Jemput Latasya. Berikut link invoice Ananda WA Sent") {
 		t.Errorf("expected selected WhatsApp template, got %q", decoded)
