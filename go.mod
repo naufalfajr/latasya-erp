@@ -4,9 +4,9 @@ go 1.26.2
 
 require (
 	github.com/getkin/kin-openapi v0.153.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/oauth2 v0.38.0
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
