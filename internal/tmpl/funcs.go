@@ -50,13 +50,13 @@ func asset(p string) string {
 
 func FuncMap() template.FuncMap {
 	return template.FuncMap{
-		"formatIDR": formatIDR,
-		// formatAccounting is formatIDR with negatives in parentheses.
+		"formatIDR": FormatIDR,
+		// formatAccounting is FormatIDR with negatives in parentheses.
 		"formatAccounting": func(n int) string {
 			if n < 0 {
-				return "(" + formatIDR(-n) + ")"
+				return "(" + FormatIDR(-n) + ")"
 			}
-			return formatIDR(n)
+			return FormatIDR(n)
 		},
 		"contactPrice": contact.Price,
 		"formatQty":    formatQty,
@@ -113,8 +113,8 @@ func FuncMap() template.FuncMap {
 	}
 }
 
-// formatIDR formats an integer as Indonesian Rupiah: 150000 → "Rp 150.000"
-func formatIDR(amount int) string {
+// FormatIDR formats an integer as Indonesian Rupiah: 150000 → "Rp 150.000"
+func FormatIDR(amount int) string {
 	negative := amount < 0
 	if negative {
 		amount = -amount

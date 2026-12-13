@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/naufal/latasya-erp/internal/auth"
 	invoiceModule "github.com/naufal/latasya-erp/internal/invoice"
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/pdf"
 	"github.com/naufal/latasya-erp/internal/reporting"
+	"github.com/naufal/latasya-erp/internal/tmpl"
 )
 
 type invoiceFormData struct {
@@ -352,11 +354,18 @@ func (h *Handler) InvoiceWhatsApp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	portalURL := h.publicOrigin(r) + "/p/" + share.PortalCode
+	// Month comes from the invoice date, not today: a late reminder for
+	// November's invoice must still say November.
+	month := ""
+	if d, err := time.Parse("2006-01-02", share.InvoiceDate); err == nil {
+		month = model.MonthNameID(int(d.Month()))
+	}
 	message := fmt.Sprintf(
-		"Assalamualaikum Wr. Wb., kami dari Antar Jemput Latasya. Berikut link invoice Ananda %s (%s):\n%s\n\n"+
-			"Link berisi daftar invoice dan akan terus aktif sesuai masa keikutsertaan antar jemput, "+
-			"Terima kasih",
-		share.ContactName, share.InvoiceNumber, portalURL)
+		"Assalamualaikum Wr. Wb.\n\n"+
+			"Kami dari Antar Jemput Latasya ingin mengingatkan pembayaran antar jemput Ananda %s bulan %s sebesar %s.\n\n"+
+			"Rincian invoice dapat dilihat di link berikut:\n%s\n\n"+
+			"Terima kasih.",
+		share.ContactName, month, tmpl.FormatIDR(share.AmountDue), portalURL)
 	http.Redirect(w, r, buildWALink(share.Phone, message), http.StatusFound)
 }
 
