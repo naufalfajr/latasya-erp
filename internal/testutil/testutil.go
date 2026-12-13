@@ -126,18 +126,64 @@ var setMigrations = sync.OnceFunc(func() {
 	database.SetMigrations(latasyaerp.MigrationFS)
 })
 
-// SetupTestDB creates an in-memory SQLite database with migrations and seed data applied.
-func SetupTestDB(t *testing.T) *sql.DB {
-	t.Helper()
+// Migrating costs ~8ms per database, ~275ms under -race (modernc's SQL
+// parser is pure Go and race-instrumented). Migrate and seed once per test
+// binary, then hand every test its own copy of the resulting bytes.
+var seededSnapshot = sync.OnceValues(func() ([]byte, error) {
 	setMigrations()
 	db, err := database.Open(":memory:")
 	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if err := database.Seed(db); err != nil {
+		return nil, err
+	}
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	var snap []byte
+	err = conn.Raw(func(dc any) error {
+		snap, err = dc.(interface{ Serialize() ([]byte, error) }).Serialize()
+		return err
+	})
+	return snap, err
+})
+
+// SetupTestDB creates an in-memory SQLite database with migrations and seed data applied.
+func SetupTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	snap, err := seededSnapshot()
+	if err != nil {
 		t.Fatalf("setup test db: %v", err)
 	}
-	if err := database.Seed(db); err != nil {
-		t.Fatalf("seed test db: %v", err)
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("setup test db: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
+	// One connection, like database.Open: a second :memory: conn would be a
+	// different, empty database.
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatalf("setup test db: %v", err)
+	}
+	err = conn.Raw(func(dc any) error {
+		return dc.(interface{ Deserialize([]byte) error }).Deserialize(snap)
+	})
+	conn.Close()
+	if err != nil {
+		t.Fatalf("deserialize test db: %v", err)
+	}
+	// Connection-level settings database.Open applies after migrating.
+	for _, p := range []string{"PRAGMA foreign_keys = ON", "PRAGMA busy_timeout = 5000"} {
+		if _, err := db.Exec(p); err != nil {
+			t.Fatalf("setup test db: %q: %v", p, err)
+		}
+	}
 	return db
 }
 
