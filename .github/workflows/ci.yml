@@ -6,6 +6,10 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  # Weekly run so govulncheck flags Go security releases even when no PR
+  # is open: go.mod pins the toolchain, so nothing else moves it.
+  schedule:
+    - cron: '0 2 * * 1'
 
 concurrency:
   # A new push to the same PR cancels the in-flight run.
@@ -24,7 +28,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: Verify gofmt
@@ -58,7 +62,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       - name: Test (race detector)
@@ -73,7 +77,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: true
 
       # The generated tool table must match the spec; regenerating and

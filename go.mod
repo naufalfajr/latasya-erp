@@ -2,6 +2,8 @@ module github.com/naufal/latasya-erp
 
 go 1.26.2
 
+toolchain go1.27.5
+
 require (
 	github.com/getkin/kin-openapi v0.153.0
 	golang.org/x/crypto v0.60.0
