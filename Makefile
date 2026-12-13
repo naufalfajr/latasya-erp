@@ -1,4 +1,4 @@
-.PHONY: dev run run-bot mcp-tools build build-linux css css-watch clean test
+.PHONY: dev run run-bot mcp-tools build build-linux css css-watch clean test ci
 
 # Tailwind standalone CLI
 TAILWIND := ./bin/tailwindcss
@@ -55,3 +55,21 @@ test:
 clean:
 	rm -f latasya-erp
 	rm -f static/css/app.css
+
+# Pinned CI tool versions — keep in sync with .github/workflows/ci.yml
+STATICCHECK_VERSION := v0.8.2
+GOVULNCHECK_VERSION := v1.3.0
+
+# Run every check CI runs; stops at the first failure
+ci:
+	@test -z "$$(gofmt -l .)" || { echo "gofmt needed on:"; gofmt -l .; exit 1; }
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+	go build ./...
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	go test -race -timeout=10m ./...
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+		go run ./cmd/mcp-gen api/openapi.yaml "$$tmp/tools_gen.go" && \
+		gofmt -w "$$tmp/tools_gen.go" && \
+		cmp -s "$$tmp/tools_gen.go" internal/mcptools/tools_gen.go || \
+		{ echo "internal/mcptools/tools_gen.go is stale: run 'make mcp-tools'"; exit 1; }
