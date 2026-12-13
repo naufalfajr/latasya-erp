@@ -361,10 +361,8 @@ func (h *Handler) InvoiceWhatsApp(w http.ResponseWriter, r *http.Request) {
 		month = model.MonthNameID(int(d.Month()))
 	}
 	message := fmt.Sprintf(
-		"Assalamualaikum Wr. Wb.\n\n"+
-			"Kami dari Antar Jemput Latasya ingin mengingatkan pembayaran antar jemput Ananda %s bulan %s sebesar %s.\n\n"+
-			"Rincian invoice dapat dilihat di link berikut:\n%s\n\n"+
-			"Terima kasih.",
+		"Assalamualaikum Wr. Wb. Kami dari Antar Jemput Latasya ingin mengingatkan pembayaran antar jemput Ananda %s bulan %s sebesar %s. Terima kasih.\n\n"+
+			"Rincian invoice dapat dilihat di link berikut:\n%s\n\n",
 		share.ContactName, month, tmpl.FormatIDR(share.AmountDue), portalURL)
 	http.Redirect(w, r, buildWALink(share.Phone, message), http.StatusFound)
 }
