@@ -49,6 +49,8 @@ type ShareInfo struct {
 	ContactName   string
 	Phone         string
 	PortalCode    string
+	InvoiceDate   string // YYYY-MM-DD
+	AmountDue     int
 }
 
 func (m *Module) List(ctx context.Context, filter Filter) (*ListResult, error) {
@@ -225,7 +227,10 @@ func (m *Module) PrepareShare(ctx context.Context, actor Actor, id int) (*ShareI
 	if err != nil {
 		return nil, fmt.Errorf("load invoice contact: %w", err)
 	}
-	info := &ShareInfo{InvoiceNumber: inv.InvoiceNumber, ContactName: invoiceContact.Name, Phone: invoiceContact.Phone}
+	info := &ShareInfo{
+		InvoiceNumber: inv.InvoiceNumber, ContactName: invoiceContact.Name, Phone: invoiceContact.Phone,
+		InvoiceDate: inv.InvoiceDate, AmountDue: inv.AmountDue(),
+	}
 	if invoiceContact.Phone == "" {
 		return info, nil
 	}

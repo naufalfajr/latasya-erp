@@ -36,8 +36,8 @@ func TestFormatIDR(t *testing.T) {
 		0: "Rp 0", 5: "Rp 5", 999: "Rp 999", 1000: "Rp 1.000", 150000: "Rp 150.000",
 		1234567: "Rp 1.234.567", -1290000: "-Rp 1.290.000", -500: "-Rp 500",
 	} {
-		if got := formatIDR(in); got != want {
-			t.Errorf("formatIDR(%d) = %q, want %q", in, got, want)
+		if got := FormatIDR(in); got != want {
+			t.Errorf("FormatIDR(%d) = %q, want %q", in, got, want)
 		}
 	}
 }

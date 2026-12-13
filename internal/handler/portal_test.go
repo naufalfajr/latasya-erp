@@ -336,11 +336,9 @@ func TestInvoiceWhatsApp_Sent_RedirectsToWALink(t *testing.T) {
 	if !strings.Contains(decoded, "/p/"+code.String) {
 		t.Errorf("expected the WhatsApp message to include the short portal link, got %q", decoded)
 	}
-	if !strings.Contains(decoded, "Assalamualaikum Wr. Wb., kami dari Antar Jemput Latasya. Berikut link invoice Ananda WA Sent") {
-		t.Errorf("expected selected WhatsApp template, got %q", decoded)
-	}
-	if !strings.Contains(decoded, "Link berisi daftar invoice dan akan terus aktif sesuai masa keikutsertaan antar jemput") {
-		t.Errorf("expected the message to tell the parent the link is permanent, got %q", decoded)
+	want := "Assalamualaikum Wr. Wb.\n\nKami dari Antar Jemput Latasya ingin mengingatkan pembayaran antar jemput Ananda WA Sent bulan Juni sebesar Rp 100.000.\n\nRincian invoice dapat dilihat di link berikut:\n"
+	if !strings.Contains(decoded, want) {
+		t.Errorf("expected reminder template with invoice month and amount due, got %q", decoded)
 	}
 }
 
