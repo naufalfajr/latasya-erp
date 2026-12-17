@@ -189,11 +189,12 @@ var hostedClientCallbacks = []string{
 	"https://chatgpt.com/connector_platform_oauth_redirect",
 	"https://www.cursor.com/agents/mcp/oauth/callback",
 	"https://vertexaisearch.cloud.google.com/oauth-redirect",
+	"https://antigravity.google/oauth-callback",
 }
 
 func TestOAuthAuthorize_HostedClientCallbackRedirectsWithCode(t *testing.T) {
 	// Hosted web connectors (Claude, ChatGPT/Codex, Cursor, Gemini
-	// Enterprise) send fixed cross-origin callbacks; each must be accepted
+	// Enterprise, Antigravity) send fixed cross-origin callbacks; each must be accepted
 	// exactly like a loopback native client.
 	t.Parallel()
 	ts, db := testServer(t)

@@ -31,6 +31,7 @@ var hostedMCPRedirects = map[string]bool{
 	"https://chatgpt.com/connector_platform_oauth_redirect":  true,
 	"https://www.cursor.com/agents/mcp/oauth/callback":       true,
 	"https://vertexaisearch.cloud.google.com/oauth-redirect": true,
+	"https://antigravity.google/oauth-callback":              true,
 }
 
 // validRedirectURI accepts loopback redirect targets (native MCP clients,
