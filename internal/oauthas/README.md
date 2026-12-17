@@ -44,7 +44,7 @@ One grant only: authorization code + PKCE `S256`. Public clients only
   RFC 8252; `::1` excluded because CSP cannot express it),
 - same-origin URIs,
 - exact-match callbacks of hosted clients (`hostedMCPRedirects`): claude.ai,
-  claude.com, ChatGPT, Cursor, Gemini Enterprise.
+  claude.com, ChatGPT, Cursor, Gemini Enterprise, Antigravity.
 
 Chromium applies CSP `form-action` to the redirect after the consent POST, so
 every allowed redirect origin must also appear in `form-action` in

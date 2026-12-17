@@ -30,7 +30,7 @@ var securityHeaders = http.Header{
 			// must be allowed or the flows die in the browser (invisible
 			// to Go http tests, which don't enforce CSP). ::1 cannot be
 			// expressed as a CSP host-source, so validRedirectURI drops it.
-			"form-action 'self' https://accounts.google.com https://claude.ai https://claude.com https://chatgpt.com https://www.cursor.com https://vertexaisearch.cloud.google.com http://127.0.0.1:* http://localhost:*"},
+			"form-action 'self' https://accounts.google.com https://claude.ai https://claude.com https://chatgpt.com https://www.cursor.com https://vertexaisearch.cloud.google.com https://antigravity.google http://127.0.0.1:* http://localhost:*"},
 }
 
 // SecurityHeaders sets app-wide defensive headers on every response. API
