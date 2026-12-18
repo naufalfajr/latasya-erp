@@ -57,10 +57,13 @@ type harness struct {
 }
 
 type tgCall struct {
-	Method      string
-	MessageID   int    `json:"message_id"`
-	Offset      int64  `json:"offset"`
-	Text        string `json:"text"`
+	Method             string
+	MessageID          int    `json:"message_id"`
+	Offset             int64  `json:"offset"`
+	Text               string `json:"text"`
+	LinkPreviewOptions *struct {
+		IsDisabled bool `json:"is_disabled"`
+	} `json:"link_preview_options"`
 	ReplyMarkup *struct {
 		InlineKeyboard keyboard `json:"inline_keyboard"`
 	} `json:"reply_markup"`
@@ -76,7 +79,7 @@ func newHarness(t *testing.T) *harness {
 	(&v1accounts.Handler{Accounts: accountmod.New(h.db)}).RegisterRoutes(apiMux)
 	(&v1income.Handler{Journals: journal.New(h.db)}).RegisterRoutes(apiMux, idem)
 	(&v1expenses.Handler{Journals: journal.New(h.db)}).RegisterRoutes(apiMux, idem)
-	(&v1invoices.Handler{Invoices: invoicemod.New(h.db)}).RegisterRoutes(apiMux, idem)
+	(&v1invoices.Handler{Invoices: invoicemod.New(h.db), PublicURL: "https://latasya.example.com"}).RegisterRoutes(apiMux, idem)
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/", v1.BearerOrCookie(h.db)(apiMux))
 	erp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,12 +107,25 @@ func (h *harness) fakeTelegram(w http.ResponseWriter, r *http.Request) {
 		h.t.Errorf("decode telegram request: %v", err)
 	}
 	call.Method = strings.TrimPrefix(r.URL.Path, "/botTEST/")
+	if (call.Method == "sendMessage" || call.Method == "editMessageText") &&
+		(call.LinkPreviewOptions == nil || !call.LinkPreviewOptions.IsDisabled) {
+		h.t.Errorf("%s must disable link previews", call.Method)
+	}
 	if n := len([]rune(call.Text)); n > 4096 {
 		h.t.Errorf("%s text has %d chars, over Telegram's 4096 limit", call.Method, n)
 	}
 	if call.ReplyMarkup != nil {
 		for _, row := range call.ReplyMarkup.InlineKeyboard {
 			for _, btn := range row {
+				if btn.URL != "" {
+					if btn.CallbackData != "" {
+						h.t.Errorf("URL button %q must not set callback_data", btn.Text)
+					}
+					if !strings.HasPrefix(btn.URL, "https://") {
+						h.t.Errorf("URL button %q has unexpected URL %q", btn.Text, btn.URL)
+					}
+					continue
+				}
 				if n := len(btn.CallbackData); n == 0 || n > 64 {
 					h.t.Errorf("button %q callback_data is %d bytes, want 1-64", btn.Text, n)
 				}
@@ -485,11 +501,17 @@ func TestInvoiceFlow(t *testing.T) {
 	h.tap("INV")
 	h.expect("Status: draft")
 	h.expect("Antar jemput September")
+	if h.hasButton("Send WA reminder") {
+		t.Fatal("draft invoice must not show Send WA reminder")
+	}
 	h.tap("Mark as sent")
 	h.expect("as sent?")
 	h.tap("Yes, mark as sent")
 	h.expect("Marked as sent.")
 	h.expect("Status: sent")
+	if !h.hasButton("Send WA reminder") {
+		t.Fatal("sent invoice should show Send WA reminder")
+	}
 
 	h.tap("Record payment")
 	h.expect("Amount due: Rp 750.000")
@@ -503,6 +525,9 @@ func TestInvoiceFlow(t *testing.T) {
 	h.tap("Save")
 	h.expect("Payment recorded.")
 	h.expect("Status: partial")
+	if !h.hasButton("Send WA reminder") {
+		t.Fatal("partial invoice should show Send WA reminder")
+	}
 
 	h.tap("Record payment")
 	h.tap("Full Rp 500.000")
@@ -510,6 +535,9 @@ func TestInvoiceFlow(t *testing.T) {
 	h.tap("Today")
 	h.tap("Save")
 	h.expect("Status: paid")
+	if h.hasButton("Send WA reminder") {
+		t.Fatal("paid invoice must not show Send WA reminder")
+	}
 
 	inv, err := testutil.GetInvoice(h.db, invoiceID)
 	if err != nil {
@@ -1240,6 +1268,134 @@ func TestInvoiceEdgeCases(t *testing.T) {
 			h.db.Exec(`DELETE FROM invoices WHERE id=?`, id)
 			h.tap(button)
 			h.expect("not found")
+		}
+	})
+}
+
+func TestInvoiceWhatsAppReminder(t *testing.T) {
+	t.Run("unpaid invoice shows preview and WA link", func(t *testing.T) {
+		h := newHarness(t)
+		h.connect(allScopes...)
+		res, err := h.db.Exec(`INSERT INTO contacts (name, phone, contact_type, is_active) VALUES ('Siti Aminah', '081234567890', 'customer', 1)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cid, _ := res.LastInsertId()
+		invID, err := testutil.CreateInvoice(h.db, &model.Invoice{ContactID: int(cid), InvoiceDate: "2026-06-01", DueDate: "2026-06-10"},
+			[]model.InvoiceLine{{Description: "Antar jemput Juni", Quantity: 100, UnitPrice: 350000,
+				AccountID: h.int(`SELECT id FROM accounts WHERE code='4-1001'`)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := invoicemod.New(h.db).Send(t.Context(), invoicemod.Actor{UserID: 1, CanManage: true}, invID); err != nil {
+			t.Fatal(err)
+		}
+
+		h.send("/invoices")
+		h.tap("Sent")
+		h.tap("INV")
+		h.tap("Send WA reminder")
+		h.expect("WhatsApp reminder preview:")
+		h.expect("Ananda Siti Aminah bulan Juni sebesar Rp 350.000")
+		h.expect("https://latasya.example.com/p/")
+
+		openBtn := h.button("Open WhatsApp")
+		if !strings.HasPrefix(openBtn.URL, "https://api.whatsapp.com/send?phone=6281234567890&text=") {
+			t.Errorf("Open WhatsApp URL = %q", openBtn.URL)
+		}
+		decoded, err := url.QueryUnescape(strings.SplitN(openBtn.URL, "&text=", 2)[1])
+		if err != nil || !strings.Contains(decoded, "https://latasya.example.com/p/") {
+			t.Errorf("decoded WA text = %q, err=%v", decoded, err)
+		}
+
+		h.tap("« Back to invoice")
+		h.expect("Status: sent")
+		if !h.hasButton("Send WA reminder") {
+			t.Error("expected Send WA reminder button after returning to invoice")
+		}
+		h.tap("« Back")
+		h.expect("Sent invoices")
+	})
+
+	t.Run("partial invoice uses remaining amount due", func(t *testing.T) {
+		h := newHarness(t)
+		h.connect(allScopes...)
+		res, err := h.db.Exec(`INSERT INTO contacts (name, phone, contact_type, is_active) VALUES ('Dewi', '081234567890', 'customer', 1)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cid, _ := res.LastInsertId()
+		invID, err := testutil.CreateInvoice(h.db, &model.Invoice{ContactID: int(cid), InvoiceDate: "2026-06-01", DueDate: "2026-06-10"},
+			[]model.InvoiceLine{{Description: "Antar jemput Juni", Quantity: 100, UnitPrice: 350000,
+				AccountID: h.int(`SELECT id FROM accounts WHERE code='4-1001'`)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		actor := invoicemod.Actor{UserID: 1, CanManage: true}
+		if _, err := invoicemod.New(h.db).Send(t.Context(), actor, invID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := invoicemod.New(h.db).RecordPayment(t.Context(), actor, invID, invoicemod.Payment{
+			Amount: 100000, Date: "2026-06-05", AccountID: h.int(`SELECT id FROM accounts WHERE code='1-1001'`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		h.send("/invoices")
+		h.tap("Partial")
+		h.tap("INV")
+		h.tap("Send WA reminder")
+		h.expect("Ananda Dewi bulan Juni sebesar Rp 250.000")
+		h.tap("« Back to invoice")
+		h.expect("Status: partial")
+		h.tap("« Back")
+		h.expect("Partial invoices")
+	})
+
+	t.Run("missing phone shows error and back button", func(t *testing.T) {
+		h := newHarness(t)
+		h.connect(allScopes...)
+		id := h.newInvoice(1) // newInvoice creates contact without phone
+		if _, err := invoicemod.New(h.db).Send(t.Context(), invoicemod.Actor{UserID: 1, CanManage: true}, id); err != nil {
+			t.Fatal(err)
+		}
+		h.send("/invoices")
+		h.tap("Sent")
+		h.tap("INV")
+		h.tap("Send WA reminder")
+		h.expect("contact has no phone number")
+		h.tap("« Back to invoice")
+		h.expect("Status: sent")
+	})
+
+	t.Run("paid elsewhere before tapping WA reminder", func(t *testing.T) {
+		h := newHarness(t)
+		h.connect(allScopes...)
+		res, err := h.db.Exec(`INSERT INTO contacts (name, phone, contact_type, is_active) VALUES ('Budi', '081234567890', 'customer', 1)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cid, _ := res.LastInsertId()
+		id, err := testutil.CreateInvoice(h.db, &model.Invoice{ContactID: int(cid), InvoiceDate: "2026-06-01", DueDate: "2026-06-10"},
+			[]model.InvoiceLine{{Description: "Antar jemput", Quantity: 100, UnitPrice: 100000,
+				AccountID: h.int(`SELECT id FROM accounts WHERE code='4-1001'`)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := invoicemod.New(h.db).Send(t.Context(), invoicemod.Actor{UserID: 1, CanManage: true}, id); err != nil {
+			t.Fatal(err)
+		}
+		h.send("/invoices")
+		h.tap("Sent")
+		h.tap("INV")
+		if _, err := invoicemod.New(h.db).RecordPayment(t.Context(), invoicemod.Actor{UserID: 1, CanManage: true}, id,
+			invoicemod.Payment{Amount: 100000, Date: "2026-06-02", AccountID: h.int(`SELECT id FROM accounts WHERE code='1-1001'`)}); err != nil {
+			t.Fatal(err)
+		}
+		h.tap("Send WA reminder")
+		h.expect("invoice has no balance due")
+		if h.hasButton("Open WhatsApp") {
+			t.Error("paid invoice must not offer Open WhatsApp button")
 		}
 	})
 }

@@ -169,7 +169,8 @@ type callbackQuery struct {
 
 type button struct {
 	Text         string `json:"text"`
-	CallbackData string `json:"callback_data"`
+	CallbackData string `json:"callback_data,omitempty"`
+	URL          string `json:"url,omitempty"`
 }
 
 type keyboard [][]button
@@ -230,7 +231,11 @@ func redact(err error) error {
 
 // say sends a new message.
 func (b *bot) say(chatID int64, text string, kb keyboard) {
-	params := map[string]any{"chat_id": chatID, "text": clip(text)}
+	params := map[string]any{
+		"chat_id":              chatID,
+		"text":                 clip(text),
+		"link_preview_options": map[string]any{"is_disabled": true},
+	}
 	if len(kb) > 0 {
 		params["reply_markup"] = map[string]any{"inline_keyboard": kb}
 	}
@@ -248,7 +253,8 @@ func (b *bot) show(t turn, text string, kb keyboard) {
 		}
 		err := b.tg("editMessageText", map[string]any{
 			"chat_id": t.chatID, "message_id": t.msgID, "text": clip(text),
-			"reply_markup": map[string]any{"inline_keyboard": kb},
+			"link_preview_options": map[string]any{"is_disabled": true},
+			"reply_markup":         map[string]any{"inline_keyboard": kb},
 		}, nil)
 		var te *tgError
 		if err == nil || (errors.As(err, &te) && te.Code == http.StatusBadRequest && strings.Contains(te.Description, "not modified")) {

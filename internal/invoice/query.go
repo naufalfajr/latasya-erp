@@ -213,6 +213,16 @@ func (m *Module) PortalInvoices(ctx context.Context, contactIDs []int) ([]model.
 }
 
 func (m *Module) PrepareShare(ctx context.Context, actor Actor, id int) (*ShareInfo, error) {
+	return m.prepareShare(ctx, actor, id, false)
+}
+
+// PrepareUnpaidShare prepares parent-portal share data only for sent/partial/overdue
+// invoices with a positive balance due, avoiding portal_code creation on paid invoices.
+func (m *Module) PrepareUnpaidShare(ctx context.Context, actor Actor, id int) (*ShareInfo, error) {
+	return m.prepareShare(ctx, actor, id, true)
+}
+
+func (m *Module) prepareShare(ctx context.Context, actor Actor, id int, requireUnpaid bool) (*ShareInfo, error) {
 	if err := requireManager(actor); err != nil {
 		return nil, err
 	}
@@ -223,6 +233,9 @@ func (m *Module) PrepareShare(ctx context.Context, actor Actor, id int) (*ShareI
 	if inv.Status == model.StatusDraft {
 		return nil, &ConflictError{Message: "draft invoice is not shareable"}
 	}
+	if requireUnpaid && inv.AmountDue() <= 0 {
+		return nil, &ConflictError{Message: "invoice has no balance due"}
+	}
 	invoiceContact, err := m.contacts.Get(ctx, inv.ContactID)
 	if err != nil {
 		return nil, fmt.Errorf("load invoice contact: %w", err)
@@ -231,7 +244,7 @@ func (m *Module) PrepareShare(ctx context.Context, actor Actor, id int) (*ShareI
 		InvoiceNumber: inv.InvoiceNumber, ContactName: invoiceContact.Name, Phone: invoiceContact.Phone,
 		InvoiceDate: inv.InvoiceDate, AmountDue: inv.AmountDue(),
 	}
-	if invoiceContact.Phone == "" {
+	if model.NormalizePhoneID(invoiceContact.Phone) == "" {
 		return info, nil
 	}
 	info.PortalCode, err = m.contacts.EnsurePortalCode(ctx, contact.PortalIssuer{UserID: actor.UserID, CanIssue: actor.CanManage}, invoiceContact.ID)

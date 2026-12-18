@@ -523,6 +523,23 @@ components:
           type: integer
           description: Asset account ID receiving the payment.
 
+    InvoiceWhatsAppReminder:
+      type: object
+      required: [whatsapp_url, message, portal_url, phone]
+      properties:
+        whatsapp_url:
+          type: string
+          description: Pre-filled WhatsApp deep link (https://api.whatsapp.com/send?...).
+        message:
+          type: string
+          description: Pre-filled Indonesian reminder text including the portal link.
+        portal_url:
+          type: string
+          description: Public parent portal URL for this contact.
+        phone:
+          type: string
+          description: Normalized Indonesian phone number (62...).
+
     GenerateRecurringResult:
       type: object
       required: [created, skipped, failed, effective_days, multiplier_percent, items]
@@ -2604,6 +2621,38 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+
+  /invoices/{id}/whatsapp:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      operationId: invoiceWhatsAppReminder
+      summary: Prepare a WhatsApp payment reminder link for an unpaid invoice
+      x-latasya-capability: invoices.manage
+      responses:
+        '200':
+          description: Pre-filled WhatsApp reminder link and text.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InvoiceWhatsAppReminder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
 
   /invoices/{id}/payment:
     parameters:
