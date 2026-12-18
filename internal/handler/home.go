@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/naufal/latasya-erp/internal/model"
+	"github.com/naufal/latasya-erp/internal/whatsapp"
 )
 
 type homeData struct {
@@ -77,7 +78,7 @@ func (h *Handler) PublicHome(w http.ResponseWriter, r *http.Request) {
 
 	wa := make(map[string]string, len(homeMessages))
 	for key, msg := range homeMessages {
-		wa[key] = buildWALink(company.Phone, msg)
+		wa[key] = whatsapp.Link(company.Phone, msg)
 	}
 	var mapsURL string
 	if company.Address != "" {
@@ -95,7 +96,7 @@ func (h *Handler) PublicHome(w http.ResponseWriter, r *http.Request) {
 		BasePath: h.BasePath,
 		Data: homeData{
 			Company:      company,
-			ContactWA:    buildWALink(company.Phone, "Halo, saya ingin bertanya soal layanan Latasya Trans."),
+			ContactWA:    whatsapp.Link(company.Phone, "Halo, saya ingin bertanya soal layanan Latasya Trans."),
 			PhoneDisplay: "+" + model.NormalizePhoneID(company.Phone),
 			WA:           wa,
 			Messages:     homeMessages,

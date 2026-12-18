@@ -3,7 +3,7 @@
 A Telegram front end for daily bookkeeping. Staff can:
 
 - record, edit, delete, and view **income** and **expenses** (with an optional vehicle tag)
-- view **invoices**, mark drafts as **sent**, and record full or partial **payments**
+- view **invoices**, mark drafts as **sent**, send **WhatsApp reminders** for unpaid invoices, and record full or partial **payments**
 
 The bot is a plain client of the JSON API (`/api/v1`). It imports no ERP internals and holds no business rules. Each person connects with their **own API token**, so every change is authorized and audited as that ERP user (`audit_log.actor_token_id` shows it came through the bot).
 
@@ -57,6 +57,8 @@ Adding or editing always ends on a **review screen** with one button per field a
 | `TELEGRAM_BOT_TOKEN` | — (required) | From BotFather |
 | `LATASYA_API_URL` | `http://127.0.0.1:8080` | ERP base URL |
 | `BOT_STATE_PATH` | `latasya-telegram-sessions.json` | Connected users' tokens (0600) |
+
+On the ERP server (`/etc/latasya/latasya-erp.env`), set `PUBLIC_URL` (e.g. `https://latasya.naufalf.net`) so WhatsApp reminder links generated over the local `127.0.0.1` API use your public domain.
 
 ## Setup
 

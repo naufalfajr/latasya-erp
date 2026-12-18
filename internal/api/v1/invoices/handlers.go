@@ -15,10 +15,13 @@ import (
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/pdf"
 	"github.com/naufal/latasya-erp/internal/reporting"
+	"github.com/naufal/latasya-erp/internal/whatsapp"
 )
 
 type Handler struct {
-	Invoices *invoiceModule.Module
+	Invoices  *invoiceModule.Module
+	PublicURL string
+	DevMode   bool
 }
 
 type lineInput struct {
@@ -526,4 +529,52 @@ func (h *Handler) PDF(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", document.Invoice.InvoiceNumber+".pdf"))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Write(data)
+}
+
+// WhatsApp handles POST /api/v1/invoices/{id}/whatsapp. It prepares a parent
+// portal share link and returns the pre-filled WhatsApp reminder URL and text
+// for an unpaid invoice.
+func (h *Handler) WhatsApp(w http.ResponseWriter, r *http.Request) {
+	if !v1.HasEffectiveCapability(r.Context(), model.CapInvoicesManage) {
+		v1.WriteError(w, r, http.StatusForbidden, v1.CodeForbidden, "invoices.manage capability required", nil)
+		return
+	}
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		v1.WriteError(w, r, http.StatusNotFound, v1.CodeNotFound, "invoice not found", nil)
+		return
+	}
+	origin, err := whatsapp.NormalizePublicURL(h.PublicURL)
+	if err != nil {
+		v1.WriteError(w, r, http.StatusConflict, v1.CodeConflict, "PUBLIC_URL must be a valid http(s) URL", nil)
+		return
+	}
+	if origin == "" && !h.DevMode && whatsapp.IsLoopbackHost(r.Host) {
+		v1.WriteError(w, r, http.StatusConflict, v1.CodeConflict, "PUBLIC_URL must be configured on the ERP server to build WhatsApp portal links", nil)
+		return
+	}
+
+	user := auth.UserFromContext(r.Context())
+	actor := invoiceModule.Actor{UserID: user.ID, CanManage: v1.HasEffectiveCapability(r.Context(), model.CapInvoicesManage)}
+	share, err := h.Invoices.PrepareUnpaidShare(r.Context(), actor, id)
+	if err != nil {
+		writeModuleError(w, r, err, "failed to prepare whatsapp reminder")
+		return
+	}
+	phone := model.NormalizePhoneID(share.Phone)
+	if phone == "" {
+		v1.WriteError(w, r, http.StatusUnprocessableEntity, v1.CodeValidationFailed, "contact has no phone number", nil)
+		return
+	}
+
+	portalURL := whatsapp.PublicOrigin(origin, h.DevMode, r) + "/p/" + share.PortalCode
+	message := whatsapp.InvoiceReminder(share.ContactName, share.InvoiceDate, share.AmountDue, portalURL)
+	v1.WriteJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"whatsapp_url": whatsapp.Link(share.Phone, message),
+			"message":      message,
+			"portal_url":   portalURL,
+			"phone":        phone,
+		},
+	})
 }

@@ -284,6 +284,7 @@ Environment variables (all optional):
 | `PORT` | `8080` | Server port |
 | `DB_PATH` | `./latasya.db` | SQLite database file path |
 | `DEV_MODE` | `false` | Re-parse templates on each request |
+| `PUBLIC_URL` | empty | Public base URL (e.g. `https://latasya.naufalf.net`) for parent portal links in WhatsApp reminders when API callers (such as the Telegram bot) connect over loopback |
 | `GOOGLE_CLIENT_ID` | empty | Google OAuth client ID for private school calendar sync |
 | `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client secret for private school calendar sync |
 | `GOOGLE_REDIRECT_URL` | empty | Google OAuth redirect URL, e.g. `https://latasya.naufalf.net/integrations/google-calendar/callback` (forwarded to `/dashboard/integrations/google-calendar/callback`); must match the URI in Google Cloud Console |

@@ -31,6 +31,7 @@ type Handler struct {
 	TemplateFS embed.FS
 	FuncMap    template.FuncMap
 	DevMode    bool
+	PublicURL  string
 
 	// BasePath prefixes every internal redirect and template link, so the
 	// admin app can be mounted under a path other than "/" (e.g.

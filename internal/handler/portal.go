@@ -9,6 +9,7 @@ import (
 	"github.com/naufal/latasya-erp/internal/model"
 	"github.com/naufal/latasya-erp/internal/pdf"
 	"github.com/naufal/latasya-erp/internal/reporting"
+	"github.com/naufal/latasya-erp/internal/whatsapp"
 )
 
 // portalInvoiceView is one invoice row on a parent's portal page, with the
@@ -111,7 +112,7 @@ func (h *Handler) PortalIndex(w http.ResponseWriter, r *http.Request) {
 		if due > 0 {
 			v.Remark = portalRemark(childName, inv.InvoiceDate)
 			if company.Phone != "" {
-				v.ConfirmWA = buildWALink(company.Phone, fmt.Sprintf(
+				v.ConfirmWA = whatsapp.Link(company.Phone, fmt.Sprintf(
 					"Halo, saya sudah transfer untuk %s. Mohon dicek, terima kasih 🙏", v.Remark))
 			}
 		}

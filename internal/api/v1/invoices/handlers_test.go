@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,10 +62,15 @@ func validateOpenAPIJSON(t *testing.T, doc *openapi3.T, method, path string, sta
 
 func setupServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	return setupServerWithConfig(t, "", false)
+}
+
+func setupServerWithConfig(t *testing.T, publicURL string, devMode bool) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	db := testutil.SetupTestDB(t)
 
 	apiMux := http.NewServeMux()
-	h := &v1invoices.Handler{Invoices: invoiceModule.New(db)}
+	h := &v1invoices.Handler{Invoices: invoiceModule.New(db), PublicURL: publicURL, DevMode: devMode}
 	idem := v1.Idempotency(idempotency.New(db))
 	h.RegisterRoutes(apiMux, idem)
 
@@ -934,4 +940,269 @@ func TestPostingIntoLockedBooksIsConflict(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict || out.Code != "conflict" || !strings.HasPrefix(out.Error, "books are locked through") {
 		t.Errorf("got %d %+v", resp.StatusCode, out)
 	}
+}
+
+func TestInvoiceWhatsApp(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seedWithPhone := func(t *testing.T, db *sql.DB, phone string) int {
+		t.Helper()
+		res, err := db.Exec("INSERT INTO contacts (name, phone, contact_type, is_active) VALUES (?, ?, 'customer', 1)",
+			"Budi", phone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return int(id)
+	}
+
+	portalCodeOf := func(t *testing.T, db *sql.DB, contactID int) sql.NullString {
+		t.Helper()
+		var code sql.NullString
+		if err := db.QueryRow("SELECT portal_code FROM contacts WHERE id = ?", contactID).Scan(&code); err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+
+	t.Run("sent_partial_overdue_and_paid", func(t *testing.T) {
+		ts, db := setupServerWithConfig(t, "https://latasya.example.com/", false)
+		token := adminToken(t, db)
+		cid := seedWithPhone(t, db, "081234567890")
+		rev := accountID(t, db, "4-1001")
+		cash := accountID(t, db, "1-1001")
+		id, _ := createInvoice(t, ts, token, defaultInvoiceBody(cid, rev))
+
+		// Draft must be rejected with 409 and leave portal_code NULL.
+		draftResp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+		draftResp.Body.Close()
+		if draftResp.StatusCode != http.StatusConflict {
+			t.Fatalf("draft whatsapp status=%d, want 409", draftResp.StatusCode)
+		}
+		if portalCodeOf(t, db, cid).Valid {
+			t.Fatal("draft whatsapp must not issue portal_code")
+		}
+
+		// Mark as sent -> 200 OK.
+		sendResp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", id), token, nil, nil)
+		sendResp.Body.Close()
+		if sendResp.StatusCode != http.StatusOK {
+			t.Fatalf("send status=%d", sendResp.StatusCode)
+		}
+
+		resp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+		defer resp.Body.Close()
+		payload, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("whatsapp status=%d: %s", resp.StatusCode, payload)
+		}
+		validateOpenAPIJSON(t, doc, http.MethodPost, "/invoices/{id}/whatsapp", http.StatusOK, payload)
+
+		var out struct {
+			Data struct {
+				WhatsAppURL string `json:"whatsapp_url"`
+				Message     string `json:"message"`
+				PortalURL   string `json:"portal_url"`
+				Phone       string `json:"phone"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(payload, &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Data.Phone != "6281234567890" {
+			t.Errorf("phone=%q, want 6281234567890", out.Data.Phone)
+		}
+		if !strings.HasPrefix(out.Data.PortalURL, "https://latasya.example.com/p/") {
+			t.Errorf("portal_url=%q, want prefix https://latasya.example.com/p/", out.Data.PortalURL)
+		}
+		if !strings.HasPrefix(out.Data.WhatsAppURL, "https://api.whatsapp.com/send?phone=6281234567890&text=") {
+			t.Errorf("whatsapp_url=%q", out.Data.WhatsAppURL)
+		}
+		parsedWA, err := url.Parse(out.Data.WhatsAppURL)
+		if err != nil || parsedWA.Query().Get("text") != out.Data.Message {
+			t.Errorf("whatsapp_url text=%q, want %q (err=%v)", parsedWA.Query().Get("text"), out.Data.Message, err)
+		}
+		if !strings.Contains(out.Data.Message, "Ananda Budi bulan Mei sebesar Rp 500.000") || !strings.Contains(out.Data.Message, out.Data.PortalURL) {
+			t.Errorf("unexpected message: %q", out.Data.Message)
+		}
+
+		// Partial payment -> reminder uses remaining balance (Rp 300.000), not total.
+		partResp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/payment", id), token, map[string]any{
+			"amount": "200000", "payment_date": "2026-05-15", "payment_account": cash,
+		}, nil)
+		partResp.Body.Close()
+		if partResp.StatusCode != http.StatusOK {
+			t.Fatalf("partial payment status=%d", partResp.StatusCode)
+		}
+		partWA := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+		partBody, _ := io.ReadAll(partWA.Body)
+		partWA.Body.Close()
+		if partWA.StatusCode != http.StatusOK {
+			t.Fatalf("partial whatsapp status=%d: %s", partWA.StatusCode, partBody)
+		}
+		var partOut struct {
+			Data struct {
+				Message string `json:"message"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(partBody, &partOut); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(partOut.Data.Message, "sebesar Rp 300.000") {
+			t.Errorf("partial message=%q, want remaining amount due Rp 300.000", partOut.Data.Message)
+		}
+
+		// Overdue status -> 200 OK.
+		if _, err := db.Exec("UPDATE invoices SET status='overdue' WHERE id=?", id); err != nil {
+			t.Fatal(err)
+		}
+		overdueWA := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+		overdueWA.Body.Close()
+		if overdueWA.StatusCode != http.StatusOK {
+			t.Fatalf("overdue whatsapp status=%d, want 200", overdueWA.StatusCode)
+		}
+
+		// Pay remaining balance on a fresh contact -> 409 without issuing portal_code.
+		cidPaid := seedWithPhone(t, db, "081299998888")
+		paidID, _ := createInvoice(t, ts, token, defaultInvoiceBody(cidPaid, rev))
+		doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", paidID), token, nil, nil).Body.Close()
+		payResp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/payment", paidID), token, map[string]any{
+			"amount": "500000", "payment_date": "2026-05-20", "payment_account": cash,
+		}, nil)
+		payResp.Body.Close()
+		if payResp.StatusCode != http.StatusOK {
+			t.Fatalf("payment status=%d", payResp.StatusCode)
+		}
+		paidResp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", paidID), token, nil, nil)
+		paidResp.Body.Close()
+		if paidResp.StatusCode != http.StatusConflict {
+			t.Fatalf("paid whatsapp status=%d, want 409", paidResp.StatusCode)
+		}
+		if portalCodeOf(t, db, cidPaid).Valid {
+			t.Fatal("paid invoice 409 must not issue portal_code")
+		}
+	})
+
+	t.Run("contact_without_phone_or_digits_is_422", func(t *testing.T) {
+		ts, db := setupServerWithConfig(t, "https://latasya.example.com", false)
+		token := adminToken(t, db)
+		for _, phone := range []string{"", "-", "N/A"} {
+			var cid int
+			if phone == "" {
+				cid = seedContact(t, db)
+			} else {
+				cid = seedWithPhone(t, db, phone)
+			}
+			id, _ := createInvoice(t, ts, token, defaultInvoiceBody(cid, accountID(t, db, "4-1001")))
+			doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", id), token, nil, nil).Body.Close()
+
+			resp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusUnprocessableEntity {
+				t.Fatalf("phone=%q status=%d, want 422", phone, resp.StatusCode)
+			}
+			if portalCodeOf(t, db, cid).Valid {
+				t.Fatalf("phone=%q 422 must not issue portal_code", phone)
+			}
+		}
+	})
+
+	t.Run("public_url_and_loopback_guards", func(t *testing.T) {
+		for _, cfg := range []string{"", "/", "latasya.example.com"} {
+			ts, db := setupServerWithConfig(t, cfg, false)
+			token := adminToken(t, db)
+			cid := seedWithPhone(t, db, "081234567890")
+			id, _ := createInvoice(t, ts, token, defaultInvoiceBody(cid, accountID(t, db, "4-1001")))
+			doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", id), token, nil, nil).Body.Close()
+
+			resp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusConflict {
+				t.Fatalf("PublicURL=%q loopback status=%d, want 409", cfg, resp.StatusCode)
+			}
+		}
+
+		// Non-loopback host without PUBLIC_URL is allowed and uses https://<Host>.
+		ts, db := setupServerWithConfig(t, "", false)
+		token := adminToken(t, db)
+		cid := seedWithPhone(t, db, "081234567890")
+		id, _ := createInvoice(t, ts, token, defaultInvoiceBody(cid, accountID(t, db, "4-1001")))
+		doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", id), token, nil, nil).Body.Close()
+
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), nil)
+		req.Host = "erp.latasya.test"
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("non-loopback host status=%d, want 200", resp.StatusCode)
+		}
+		var out struct {
+			Data struct {
+				PortalURL string `json:"portal_url"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(out.Data.PortalURL, "https://erp.latasya.test/p/") {
+			t.Errorf("non-loopback portal_url=%q", out.Data.PortalURL)
+		}
+	})
+
+	t.Run("loopback_allowed_in_dev_mode", func(t *testing.T) {
+		ts, db := setupServerWithConfig(t, "", true)
+		token := adminToken(t, db)
+		cid := seedWithPhone(t, db, "081234567890")
+		id, _ := createInvoice(t, ts, token, defaultInvoiceBody(cid, accountID(t, db, "4-1001")))
+		doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/send", id), token, nil, nil).Body.Close()
+
+		resp := doRequest(t, ts, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), token, nil, nil)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("dev loopback status=%d, want 200", resp.StatusCode)
+		}
+		var out struct {
+			Data struct {
+				PortalURL string `json:"portal_url"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(out.Data.PortalURL, "http://127.0.0.1:") {
+			t.Errorf("dev loopback portal_url=%q, want http://127.0.0.1:...", out.Data.PortalURL)
+		}
+	})
+
+	t.Run("forbidden_and_not_found", func(t *testing.T) {
+		ts, db := setupServerWithConfig(t, "https://latasya.example.com", false)
+		token := adminToken(t, db)
+		noScope := noScopeToken(t, db)
+
+		r403 := doRequest(t, ts, http.MethodPost, "/api/v1/invoices/1/whatsapp", noScope, nil, nil)
+		r403.Body.Close()
+		if r403.StatusCode != http.StatusForbidden {
+			t.Fatalf("forbidden status=%d, want 403", r403.StatusCode)
+		}
+		r404 := doRequest(t, ts, http.MethodPost, "/api/v1/invoices/999999/whatsapp", token, nil, nil)
+		r404.Body.Close()
+		if r404.StatusCode != http.StatusNotFound {
+			t.Fatalf("not found status=%d, want 404", r404.StatusCode)
+		}
+		rInvalid := doRequest(t, ts, http.MethodPost, "/api/v1/invoices/bad/whatsapp", token, nil, nil)
+		rInvalid.Body.Close()
+		if rInvalid.StatusCode != http.StatusNotFound {
+			t.Fatalf("invalid id status=%d, want 404", rInvalid.StatusCode)
+		}
+	})
 }

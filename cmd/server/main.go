@@ -50,6 +50,7 @@ import (
 	"github.com/naufal/latasya-erp/internal/reporting"
 	"github.com/naufal/latasya-erp/internal/schoolcalendar"
 	"github.com/naufal/latasya-erp/internal/tmpl"
+	"github.com/naufal/latasya-erp/internal/whatsapp"
 )
 
 // version identifies the build. Overridden at link time via
@@ -60,6 +61,11 @@ func main() {
 	port := envOr("PORT", "8080")
 	dbPath := envOr("DB_PATH", "./latasya.db")
 	devMode := os.Getenv("DEV_MODE") == "true"
+	publicURL, err := whatsapp.NormalizePublicURL(os.Getenv("PUBLIC_URL"))
+	if err != nil {
+		slog.Error("invalid PUBLIC_URL", "error", err)
+		os.Exit(1)
+	}
 
 	// Open database
 	database.SetMigrations(latasyaerp.MigrationFS)
@@ -102,6 +108,7 @@ func main() {
 		TemplateFS:     latasyaerp.TemplateFS,
 		FuncMap:        tmpl.FuncMap(),
 		DevMode:        devMode,
+		PublicURL:      publicURL,
 		BasePath:       "/dashboard",
 		Invoices:       invoiceModule,
 		Journals:       journalModule,
@@ -177,7 +184,7 @@ func main() {
 	journalsAPI := &v1journals.Handler{Journals: journalModule}
 	journalsAPI.RegisterRoutes(apiMux, idem)
 
-	invoicesAPI := &v1invoices.Handler{Invoices: invoiceModule}
+	invoicesAPI := &v1invoices.Handler{Invoices: invoiceModule, PublicURL: publicURL, DevMode: devMode}
 	invoicesAPI.RegisterRoutes(apiMux, idem)
 
 	apiTokensAPI := &v1apitokens.Handler{Tokens: apiTokenModule}

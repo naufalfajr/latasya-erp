@@ -115,6 +115,10 @@ func (c *chat) btn(text, action, arg string) button {
 	return button{Text: text, CallbackData: data}
 }
 
+func urlBtn(text, u string) button {
+	return button{Text: text, URL: u}
+}
+
 func (c *chat) complete() bool {
 	if c.step != "" {
 		return false
@@ -278,7 +282,7 @@ func (b *bot) onCallback(t turn, data string) string {
 	case "il":
 		c.reset()
 		b.listInvoices(t, s, c, args[0], max(num(1), 1))
-	case "iv", "is", "isy", "ip":
+	case "iv", "is", "isy", "ip", "iw":
 		// arg is "id:status:page"; status:page is the list to go back to.
 		id, back := num(0), strings.Join(args[min(1, len(args)):], ":")
 		switch action {
@@ -292,6 +296,9 @@ func (b *bot) onCallback(t turn, data string) string {
 			b.doSend(t, s, c, id, back)
 		case "ip":
 			b.startPayment(t, s, c, id, back)
+		case "iw":
+			c.reset()
+			b.whatsappInvoice(t, s, c, id, back)
 		}
 	default:
 		return expired
@@ -1077,8 +1084,8 @@ func (b *bot) showInvoice(t turn, c *chat, inv *invoice, back, header string) {
 	if inv.Status == "draft" {
 		kb = append(kb, []button{c.btn("Mark as sent", "is", arg)})
 	}
-	if payable(inv.Status) {
-		kb = append(kb, []button{c.btn("Record payment", "ip", arg)})
+	if payable(inv.Status) && inv.due() > 0 {
+		kb = append(kb, []button{c.btn("Record payment", "ip", arg), c.btn("Send WA reminder", "iw", arg)})
 	}
 	backStatus, backPage, _ := strings.Cut(back, ":")
 	if backPage == "" {
@@ -1111,6 +1118,30 @@ func (b *bot) doSend(t turn, s *session, c *chat, id int, back string) {
 	}
 	c.reset()
 	b.showInvoice(t, c, &res.Data, back, "Marked as sent.")
+}
+
+func (b *bot) whatsappInvoice(t turn, s *session, c *chat, id int, back string) {
+	var res struct {
+		Data struct {
+			WhatsAppURL string `json:"whatsapp_url"`
+			Message     string `json:"message"`
+		} `json:"data"`
+	}
+	arg := fmt.Sprintf("%d:%s", id, back)
+	nav := []button{c.btn("« Back to invoice", "iv", arg), c.btn("« Menu", "mn", "")}
+	if err := b.api(s, http.MethodPost, fmt.Sprintf("/api/v1/invoices/%d/whatsapp", id), nil, "", &res); err != nil {
+		var ae *apiErr
+		if errors.As(err, &ae) && (ae.Status == http.StatusConflict || ae.Status == http.StatusUnprocessableEntity) {
+			b.show(t, errText(err), keyboard{nav})
+			return
+		}
+		b.fail(t, c, err)
+		return
+	}
+	b.show(t, "WhatsApp reminder preview:\n\n"+strings.TrimSpace(res.Data.Message), keyboard{
+		{urlBtn("Open WhatsApp", res.Data.WhatsAppURL)},
+		nav,
+	})
 }
 
 func (b *bot) startPayment(t turn, s *session, c *chat, id int, back string) {
