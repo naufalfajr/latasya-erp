@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/getkin/kin-openapi v0.154.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/oauth2 v0.38.0
 	modernc.org/sqlite v1.64.0
 )
